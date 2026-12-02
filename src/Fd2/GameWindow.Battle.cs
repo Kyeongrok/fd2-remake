@@ -57,6 +57,9 @@ internal sealed partial class GameWindow
     private sealed record Hit(Unit A, Unit D, int Spell = -1, int Heal = 0)
     {
         public bool Magic => Spell >= 0 || Heal > 0;
+
+        /// <summary>기술(24 · 28~31) — 원작은 무기 치기와 같은 sub_2CF30 으로 그린다: 쓰는 사람 셋째 모션(이펙트 컷까지 한 묶음)을 끝까지 틀고 맞는 쪽도 함께 세운다.</summary>
+        public bool Skill => Spell is 24 or >= 28 and <= 31;
     }
 
     // 컷인 — 한 번 치기씩. 두 번 치기는 같은 짝을 한 번 더, 되받아치기는 첫 공격이 다 끝난 뒤, 범위 마법은 대상마다
@@ -1683,8 +1686,8 @@ internal sealed partial class GameWindow
     /// <summary>나눠 보이기 — 친 앞의 HP · 지난 맞는 컷 수 · 마지막으로 본 컷.</summary>
     private int _strikeHpBefore, _strikeHitsSeen, _strikeLastFrame = -1;
 
-    /// <summary>이 모션의 맞는 컷 수(무기 치기만 나눈다 — 마법 · 회복은 한 번에).</summary>
-    private int StrikeHits => _strike.Spell >= 0 || _strike.Heal > 0 || _strikeMotion == null ? 1 : Math.Max(1, _strikeMotion.Frames.Count(f => f.Hit != 0));
+    /// <summary>이 모션의 맞는 컷 수(무기 치기 · 기술만 나눈다 — 원작 sub_2CF30, 마법 · 회복은 한 번에).</summary>
+    private int StrikeHits => _strike.Spell >= 0 && !_strike.Skill || _strike.Heal > 0 || _strikeMotion == null ? 1 : Math.Max(1, _strikeMotion.Frames.Count(f => f.Hit != 0));
 
     /// <summary>지금까지 보인 피해 — 맞는 컷마다 몫을 더하고 마지막 컷에서 다 보인다(셈은 첫 맞는 컷에 한 번, 원작과 같은 합).</summary>
     private int ShownDamage => _strikeDamage <= 0 ? _strikeDamage : _strikeHitsSeen >= StrikeHits ? _strikeDamage : _strikeDamage * _strikeHitsSeen / StrikeHits;
@@ -2677,8 +2680,11 @@ internal sealed partial class GameWindow
             _menuScroll = Math.Clamp(_menuScroll, 0, _menu.Count - fit);
         }
         int shown = Math.Min(fit, _menu.Count);
-        int x = Math.Min(sx + cell + 6, _clientW - w - 4), y = Math.Max(4, Math.Min(sy, _clientH - rowH * shown - 4));
-        if (_stage == MenuStage.Mobile) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - rowH * shown) / 2)); }   // 모바일 메뉴는 화면 가운데에 넓게
+        // 왼쪽도 화면 안으로 — 커서 칸이 화면 왼쪽 밖이면 sx 가 음수라 메뉴가 통째로 화면 왼쪽 밖에 그려졌다(버그 리포트 #14)
+        int x = Math.Max(4, Math.Min(sx + cell + 6, _clientW - w - 4)), y = Math.Max(4, Math.Min(sy, _clientH - rowH * shown - 4));
+        // 출전 편성(동료가 16명을 넘는 16장에서 처음 뜬다) — 고른 사람이 없으니 커서 자리를 따르지 않고 화면 가운데에(버그 리포트 #14 — 폰에서 목록이 화면 밖이라 지도만 보이고 멈춘 듯했다)
+        if (_stage == MenuStage.Deploy) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - rowH * shown) / 2)); }
+        else if (_stage == MenuStage.Mobile) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - rowH * shown) / 2)); }   // 모바일 메뉴는 화면 가운데에 넓게
         else if (InTownView && !_townTop) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, roomy && !_menuAsk ? top : roomy ? top + Math.Max(0, (_clientH - top - bottom - rowH * shown) / 2) : Math.Max(4, (_clientH - rowH * shown) / 2)); }   // 건물 안 목록(사기 · 팔기 …) — 화면 가운데에 크게, 폰 세로 목록은 위에서부터(묻는 창은 가운데, w-167)
         _menuBox = (x, y, w, rowH * shown);
         if (_menuFace >= 0 && _stage == MenuStage.Town && Face(_menuFace) is { Count: > 0 } mf)
@@ -2975,7 +2981,9 @@ internal sealed partial class GameWindow
             BlitFrame(back, Motion.ScreenWidth, back.Length / Motion.ScreenWidth, bx, by + 50 * s, s, false, 0, 0, clip);
         bool heal = _strikeFriendly;
         bool hit = _strikeDamage >= 0;
-        bool ranged = magic;   // 무기 공격은 떨어져 쳐도(창 · 활) 두 사람을 한 화면에 — 거리 2 를 따로 나눴더니 맞는 쪽이 안 보였다(사용자 요청)
+        // 기술(암속인 · 치열도 …)은 원작 sub_2CF30 이 무기 치기처럼 그린다 — 맞는 컷 뒤로도 쓰는 사람 모션(검기 · 불기둥 같은 이펙트 컷)을 끝까지.
+        // 전에는 마법으로 보고 맞는 순간 쓰는 사람을 지워, 미티 암속인(맞는 컷 4 / 14컷)의 검기가 안 보였다(버그 리포트 #15)
+        bool ranged = magic && !_strike.Skill;   // 무기 공격은 떨어져 쳐도(창 · 활) 두 사람을 한 화면에 — 거리 2 를 따로 나눴더니 맞는 쪽이 안 보였다(사용자 요청)
         bool showAttacker = !ranged || !hit || a == d;
         bool showDefender = (!ranged || hit) && a != d || a == d && hit;
 
