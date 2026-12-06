@@ -2913,7 +2913,7 @@ internal sealed partial class GameWindow
     private void DrawCutIn(int fs)
     {
         FillRect(0, 0, _clientW, _clientH, 0xB0000000);
-        if (TouchUi && _clientW < _clientH) { DrawCutInFit(fs); return; }
+        if (TouchUi) { DrawCutInFit(fs); return; }   // 폰 가로(960x443)도 — 정수 배는 높이 443 의 7/10 에 200 이 한 번만 들어가 1배(320x200)로 작게 나왔다(버그 리포트 #18)
         int s = Math.Max(1, Math.Min(_clientW * 8 / 10 / Motion.ScreenWidth, _clientH * 7 / 10 / Motion.ScreenHeight));
         int bx = (_clientW - Motion.ScreenWidth * s) / 2, by = (_clientH - Motion.ScreenHeight * s) / 2;
         DrawCutInAt(fs, s, bx, by);
@@ -2923,11 +2923,13 @@ internal sealed partial class GameWindow
     private uint[] _cutBuf = [];
 
     /// <summary>
-    /// 세로 화면(폰) — 정수 배로는 폭의 3/4 밖에 못 채워서, 장면을 2배로 따로 그린 뒤 화면 폭에 꽉 차게 넓이 평균으로 줄여 넣는다(사용자 요청).
+    /// 폰 화면 — 정수 배로는 세로는 폭의 3/4, 가로는 1배밖에 못 채워서, 장면을 크게 따로 그린 뒤 화면에 꽉 차게 넓이 평균으로 줄여 넣는다(사용자 요청).
+    /// 가로는 높이가 모자라 위 이름 줄 자리를 빼고 높이에 맞춘다(버그 리포트 #18).
     /// </summary>
     private void DrawCutInFit(int fs)
     {
-        int tw = _clientW - 8, th = tw * Motion.ScreenHeight / Motion.ScreenWidth;
+        int namesH = fs + 16;
+        int tw = Math.Max(Motion.ScreenWidth, Math.Min(_clientW - 8, (_clientH - namesH - 4) * Motion.ScreenWidth / Motion.ScreenHeight)), th = tw * Motion.ScreenHeight / Motion.ScreenWidth;
         int s2 = Math.Max(1, (tw + Motion.ScreenWidth - 1) / Motion.ScreenWidth);
         int w2 = Motion.ScreenWidth * s2, h2 = Motion.ScreenHeight * s2;
         if (_cutBuf.Length != w2 * h2) _cutBuf = new uint[w2 * h2];
@@ -2936,7 +2938,7 @@ internal sealed partial class GameWindow
         (_fb, _fbW, _fbH, _clientW, _clientH) = (_cutBuf, w2, h2, w2, h2);
         try { DrawCutInAt(fs, s2, 0, 0); }
         finally { (_fb, _fbW, _fbH, _clientW, _clientH) = save; }
-        int tx = (_clientW - tw) / 2, ty = (_clientH - th) / 2;
+        int tx = (_clientW - tw) / 2, ty = Math.Max(Math.Min(namesH, _clientH - th), (_clientH - th) / 2);
         // 넓이 평균 — 큰 그림의 점들을 줄인 칸에 고르게(글 · 사람 테두리가 들쭉날쭉하지 않게)
         for (int y = 0; y < th; y++)
         {

@@ -84,7 +84,8 @@ internal sealed partial class GameWindow
             int id = HeroRecord.Id(r), line = _menu.Count;
             bool locked = id == 0 || required.Contains(id), on = _deploy.Contains(id);
             _menuGlyphs[line] = id + 1;
-            _menu.Add(($"{(on ? "■" : "□")} Lv{Town.Level(r),-3} {(locked ? "(꼭) " : "")}", () =>
+            // 출전 표시는 글로 — ■ · □ 는 갤럭시 글꼴에서 둘 다 흰 상자로 보여 누가 골라졌는지 몰랐다(버그 리포트 #17)
+            _menu.Add(($"{(on ? "출전" : "대기")} Lv{Town.Level(r),-3} {(locked ? "(꼭) " : "")}", () =>
             {
                 if (locked) { PlaySfx(Sound.UiBank, 7); return; }
                 if (_deploy.Contains(id)) _deploy.Remove(id);
