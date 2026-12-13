@@ -297,6 +297,11 @@ internal sealed partial class GameWindow
 
     private partial void AddVersion() { }
 
+    /// <summary>PC 의 판은 사용자가 둔 폴더(바탕화면 · 다운로드 등)라 지우지 않는다.</summary>
+    private partial bool CanDeleteVersion(string dir) => false;
+
+    private partial void DeleteVersion(string name, string dir, Action done) { }
+
     /// <summary>타이틀 메뉴에 「편집기 열기」를 보이나 — 윈도우는 편집기가 함께 온다.</summary>
     private static readonly bool HasEditor = true;
 

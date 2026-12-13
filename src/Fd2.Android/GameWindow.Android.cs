@@ -327,4 +327,14 @@ internal sealed partial class GameWindow
     private partial bool CanAddVersion() => VersionAdder != null;
 
     private partial void AddVersion() => VersionAdder?.Invoke();
+
+    /// <summary>앱 안에 가져온 판인가 — MainActivity 가 채운다.</summary>
+    internal static Func<string, bool>? VersionDeletable;
+
+    /// <summary>판 지우기(이름, 폴더, 지운 뒤) — 확인 창은 MainActivity 가.</summary>
+    internal static Action<string, string, Action>? VersionDeleter;
+
+    private partial bool CanDeleteVersion(string dir) => VersionDeleter != null && VersionDeletable?.Invoke(dir) == true;
+
+    private partial void DeleteVersion(string name, string dir, Action done) => VersionDeleter?.Invoke(name, dir, done);
 }

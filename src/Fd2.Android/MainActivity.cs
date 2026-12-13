@@ -62,6 +62,8 @@ public partial class MainActivity : Activity
         GameWindow.ScreenLocker = kind => RunOnUiThread(() => LockScreen(kind));
         LockScreen(Settings.Load().ScreenLock);
         GameWindow.VersionAdder = () => RunOnUiThread(ShowAddVersion);
+        GameWindow.VersionDeletable = IsAppVersion;
+        GameWindow.VersionDeleter = (name, dir, done) => RunOnUiThread(() => AskDeleteVersion(name, dir, done));
         GameWindow.BugAsker = (summary, send) => RunOnUiThread(() => AskBug(summary, send));
         GameWindow.SaveSharer = (files, title, note) => RunOnUiThread(() => SaveShare.Share(this, files, title, note));   // 불러오기 「세이브 보내기」(w-169)
         GameWindow.LineAsker = (title, message, hint, done) => RunOnUiThread(() => AskLine(title, message, hint, done));   // 코드로 받기(w-171)
@@ -146,6 +148,58 @@ public partial class MainActivity : Activity
         if (GameFolder.Missing(GameDir) == null) list.Add(("처음 가져온 버전", GameDir));
         if (ExternalGameDir is { } ext && GameFolder.Missing(ext) == null) list.Add(("USB 로 넣은 버전", ext));
         return list;
+    }
+
+    /// <summary>앱이 가진 판 폴더인가 — versions 아래 · 옛 game · USB 로 넣은 game. 그 밖(사용자 폴더)은 지우지 않는다.</summary>
+    private bool IsAppVersion(string dir)
+    {
+        string full = System.IO.Path.GetFullPath(dir).TrimEnd('/');
+        string versions = System.IO.Path.GetFullPath(VersionsDir).TrimEnd('/') + "/";
+        return full.StartsWith(versions, StringComparison.Ordinal) && full.Length > versions.Length
+            || full == System.IO.Path.GetFullPath(GameDir).TrimEnd('/')
+            || ExternalGameDir is { } ext && full == System.IO.Path.GetFullPath(ext).TrimEnd('/');
+    }
+
+    /// <summary>
+    /// 판 지우기 — 확인 받고 그 폴더를 통째로 지운다. 세이브(버전마다 따로 둔 기록)는 남긴다.
+    /// 다운로드 폴더에 같은 이름의 묶음(.zip)이 있으면 켤 때 다시 묻지 않게 「나중에」 목록에 넣는다(「+ 버전 더하기」에서는 보인다).
+    /// </summary>
+    private void AskDeleteVersion(string name, string dir, Action done)
+    {
+        if (!IsAppVersion(dir) || SameVersionDir(dir, Settings.Load().GameDir)) return;
+        new AlertDialog.Builder(this)
+            .SetTitle("버전 지우기")!
+            .SetMessage($"「{name}」 버전을 지울까요?\n\n앱 안에 복사해 둔 게임 파일({SizeText(dir)})을 지웁니다. 이 버전의 세이브 기록은 남습니다.")!
+            .SetPositiveButton("지우기", (_, _) => Task.Run(() =>
+            {
+                string? error = null;
+                try { Directory.Delete(dir, recursive: true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { error = e.Message; }
+                if (error == null && HasFileAccess)
+                    try
+                    {
+                        var zips = DownloadedZips().Where(z => VersionZip.VersionName(z) == name).ToList();
+                        if (zips.Count > 0) File.AppendAllLines(SkippedFile, zips);
+                    }
+                    catch (IOException) { }
+                RunOnUiThread(() => Toast.MakeText(this, error == null ? $"「{name}」 버전을 지웠습니다." : $"못 지웠습니다: {error}", ToastLength.Long)?.Show());
+                done();
+            }))!
+            .SetNegativeButton("그만두기", (_, _) => { })!
+            .Show();
+    }
+
+    private static bool SameVersionDir(string a, string b) =>
+        b.Length > 0 && System.IO.Path.GetFullPath(a).TrimEnd('/') == System.IO.Path.GetFullPath(b).TrimEnd('/');
+
+    private static string SizeText(string dir)
+    {
+        try
+        {
+            long bytes = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+            return bytes >= 1 << 20 ? $"약 {bytes / (double)(1 << 20):0.#}MB" : $"약 {Math.Max(1, bytes >> 10)}KB";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "크기 모름"; }
     }
 
     private void PickNewFolder() => StartActivityForResult(new Intent(Intent.ActionOpenDocumentTree), PickFolder);

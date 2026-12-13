@@ -12,6 +12,10 @@ internal sealed partial class GameWindow
     private List<(string Name, string Dir)> _versions = new();
     private int _versionIndex;
     private readonly List<(int X, int Y, int W, int H)> _versionRects = new();
+    /// <summary>줄마다 「지우기」 단추 자리 — 못 지우는 줄은 W 0.</summary>
+    private readonly List<(int X, int Y, int W, int H)> _deleteRects = new();
+    /// <summary>판을 지운 뒤 목록을 다시 읽으라는 표시 — 지우기는 다른 스레드에서 끝난다.</summary>
+    private volatile bool _versionsStale;
 
     /// <summary>찾은 판들(이름, 폴더).</summary>
     private partial List<(string Name, string Dir)> FindVersions();
@@ -23,6 +27,14 @@ internal sealed partial class GameWindow
     private partial bool CanAddVersion();
 
     private partial void AddVersion();
+
+    /// <summary>그 판을 지울 수 있나(안드로이드: 앱 안에 가져온 판). 지금 켠 판은 따로 막는다.</summary>
+    private partial bool CanDeleteVersion(string dir);
+
+    /// <summary>판 지우기 — 확인을 받고 지운 뒤 done.</summary>
+    private partial void DeleteVersion(string name, string dir, Action done);
+
+    private bool Deletable(int i) => i >= 0 && i < _versions.Count && !SameDir(_versions[i].Dir, _dir) && CanDeleteVersion(_versions[i].Dir);
 
     /// <summary>지금 판 이름 — 게임 폴더 이름.</summary>
     private string VersionName => new DirectoryInfo(_dir).Name;
@@ -71,6 +83,11 @@ internal sealed partial class GameWindow
     private bool VersionsClick(int mx, int my)
     {
         if (!_versionsOpen) return false;
+        for (int i = 0; i < _deleteRects.Count; i++)
+        {
+            var d = _deleteRects[i];
+            if (d.W > 0 && mx >= d.X && my >= d.Y && mx < d.X + d.W && my < d.Y + d.H) { AskDeleteVersion(i); return true; }
+        }
         for (int i = 0; i < _versionRects.Count; i++)
         {
             var r = _versionRects[i];
@@ -99,12 +116,25 @@ internal sealed partial class GameWindow
         SwitchVersion(_versions[i].Dir);
     }
 
+    private void AskDeleteVersion(int i)
+    {
+        if (!Deletable(i)) return;
+        var (name, dir) = _versions[i];
+        DeleteVersion(name, dir, () => _versionsStale = true);
+    }
+
     private static bool SameDir(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\', '/'), Path.GetFullPath(b).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     private void DrawVersions()
     {
         if (!_versionsOpen) return;
+        if (_versionsStale)
+        {
+            _versionsStale = false;
+            _versions = FindVersions();
+            _versionIndex = Math.Clamp(_versionIndex, 0, Math.Max(0, VersionRows - 1));
+        }
         int fs = Math.Max(14, 7 * HudZoom);
         var rows = _versions.Select(v => (Label: v.Name, Sub: v.Dir, Now: SameDir(v.Dir, _dir))).ToList();
         if (CanAddVersion()) rows.Add(("+ 버전 더하기 (게임 폴더 하나 더 가져오기)", "", false));
@@ -115,13 +145,16 @@ internal sealed partial class GameWindow
         var imgs = rows.Select(r => (L: Text.Render(r.Now ? $"● {r.Label}" : r.Label, fs, r.Now ? 0xFF90E0FF : 0xFFFFFFFF),
                                      S: Text.Render(r.Sub, Math.Max(11, fs * 2 / 3), 0xFF9098A8, bold: false))).ToList();
         int rowH = imgs.Max(i => i.L.H + (i.S.W > 1 ? i.S.H : 0)) + 10;
-        int w = Math.Min(_clientW - 20, Math.Max(title.W, imgs.Max(i => Math.Max(i.L.W, i.S.W))) + 60);
+        var del = Text.Render("지우기", fs, 0xFFFFB0B0);
+        bool anyDel = Enumerable.Range(0, _versions.Count).Any(Deletable);
+        int w = Math.Min(_clientW - 20, Math.Max(title.W, imgs.Max(i => Math.Max(i.L.W, i.S.W)) + (anyDel ? del.W + 40 : 0)) + 60);
         int h = title.H + 24 + rowH * rows.Count;
         int x = (_clientW - w) / 2, y = Math.Max(4, (_clientH - h) / 2);
         FillRect(0, 0, _clientW, _clientH, 0x90000000);
         FillRect(x, y, w, h, 0xF0181828);
         DrawText(title, x + 20, y + 10);
         _versionRects.Clear();
+        _deleteRects.Clear();
         int cy = y + title.H + 18;
         for (int i = 0; i < rows.Count; i++)
         {
@@ -129,6 +162,14 @@ internal sealed partial class GameWindow
             if (i == _versionIndex) FillRect(x + 8, cy - 2, w - 16, rowH - 2, 0xC0405090);
             DrawText(imgs[i].L, x + 24, cy);
             if (imgs[i].S.W > 1) DrawText(imgs[i].S, x + 40, cy + imgs[i].L.H);
+            if (Deletable(i))
+            {
+                int bw = del.W + 24, bh = rowH - 10, bx = x + w - 16 - bw, by = cy + 2;
+                FillRect(bx, by, bw, bh, 0xE0602830);
+                DrawText(del, bx + 12, by + (bh - del.H) / 2);
+                _deleteRects.Add((bx, by, bw, bh));
+            }
+            else _deleteRects.Add((0, 0, 0, 0));
             cy += rowH;
         }
     }
