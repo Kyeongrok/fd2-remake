@@ -216,7 +216,7 @@ internal sealed partial class GameWindow
     private IEnumerable<Unit> Opponents(Unit u) => _scene.Units.Where(o => o.Hp > 0 && o.Team == 0 != (u.Team == 0));
 
     /// <summary>내가 움직이는 아군(컴퓨터가 움직이는 아군은 빼고).</summary>
-    private IEnumerable<Unit> Controlled => Living(Side.Player).Where(u => !AiControlled(u));
+    private IEnumerable<Unit> Controlled => Living(Side.Player).Where(u => !AiControlled(u) && !_scene.Guardian(u));
 
     /// <summary>컴퓨터가 움직이는 아군(NPC)인가 — 설정 「NPC 아군도 내가 움직이기」를 켜면 아니다.</summary>
     private bool AiControlled(Unit u) => u.Ai && !_settings.ControlAllies;
@@ -533,7 +533,7 @@ internal sealed partial class GameWindow
     }
 
     /// <summary>내가 고를 수 있는 우리 편인가 — 편 2, 아직 안 끝냈고 마비가 아님(sub_117E7).</summary>
-    private bool Ready(Unit u) => u.Side == Side.Player && !u.Acted && !AiControlled(u) && !u.Paralyzed;
+    private bool Ready(Unit u) => u.Side == Side.Player && !u.Acted && !AiControlled(u) && !_scene.Guardian(u) && !u.Paralyzed;
 
     private void BattleClick(int tx, int ty, int mx, int my)
     {
@@ -2038,7 +2038,7 @@ internal sealed partial class GameWindow
             int eh = u.Team == 2 ? Math.Max(2, bh * 2 / 3) : 0, hy = sy + cell - bh - eh - 1;
             FillRect(sx + 2, hy, cell - 4, bh, 0xC0000000);
             FillRect(sx + 2, hy, (cell - 4) * u.Hp / u.MaxHp, bh,
-                     u.Ai ? 0xFFE0C040 : u.Side == Side.Player ? 0xFF40D060 : 0xFFE04040);
+                     _scene.Guardian(u) ? 0xFFE04040 : u.Ai ? 0xFFE0C040 : u.Side == Side.Player ? 0xFF40D060 : 0xFFE04040);
             if (eh > 0)
             {
                 FillRect(sx + 2, hy + bh, cell - 4, eh, 0xC0000000);
@@ -2342,7 +2342,7 @@ internal sealed partial class GameWindow
         DrawMiniChests(mx, my, m);
         foreach (var u in _scene.Units.Where(u => u.Alive && u.Hp > 0))
         {
-            uint c = u.Ai ? 0xFFF0D040 : u.Side == Side.Player ? 0xFF40F070 : 0xFFFF4040;
+            uint c = _scene.Guardian(u) ? 0xFFFF4040 : u.Ai ? 0xFFF0D040 : u.Side == Side.Player ? 0xFF40F070 : 0xFFFF4040;
             FillRect(mx + u.X * m, my + u.Y * m, m, m, 0xFF000000);
             FillRect(mx + u.X * m + 1, my + u.Y * m + 1, m - 2, m - 2, c);
         }
@@ -2407,7 +2407,7 @@ internal sealed partial class GameWindow
         DrawMiniChests(mx, my, m);
         foreach (var u in _scene.Units.Where(u => u.Alive && u.Hp > 0))
         {
-            uint c = u.Ai ? 0xFFF0D040 : u.Side == Side.Player ? 0xFF40F070 : 0xFFFF4040;
+            uint c = _scene.Guardian(u) ? 0xFFFF4040 : u.Ai ? 0xFFF0D040 : u.Side == Side.Player ? 0xFF40F070 : 0xFFFF4040;
             FillRect(mx + u.X * m, my + u.Y * m, m, m, 0xFF000000);
             FillRect(mx + u.X * m + 1, my + u.Y * m + 1, m - 2, m - 2, c);
         }

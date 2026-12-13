@@ -422,6 +422,7 @@ public sealed class BattleAi(Battle battle)
         (u.DropKind, u.DropValue) = (kind, value);
         if (kind == 0 && u.Bag.Count < 8) u.Bag.Add((value, false));
         battle.OpenedChests.Add(k);
+        Scene.ShowOpenedChests(battle.OpenedChests);   // 털린 보석상자도 연 그림으로(버그 리포트 #20)
         u.AiByte = u.AiByte & 0xF0 | 7;
         return new Notice(" 이(가) 상자를 털었다", Battle.NameLine(u));
     }

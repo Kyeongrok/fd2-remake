@@ -124,7 +124,7 @@ internal sealed partial class GameWindow
     private List<Unit> PartyMembers()
     {
         if (InBattle && _town == null)
-            return _scene.Units.Where(u => u.Side == Side.Player && u.MaxHp > 0)
+            return _scene.Units.Where(u => u.Side == Side.Player && u.MaxHp > 0 && !_scene.Guardian(u))
                          .OrderBy(u => u.Ai).ThenBy(u => u.Slot < 0 ? int.MaxValue : u.Slot).ToList();
         if (_campaign is not { } c) return [];
         var list = new List<Unit>();
@@ -444,7 +444,7 @@ internal sealed partial class GameWindow
         Panel(sx, y0, sw, topH);
         var name = NameImage(Battle.NameLine(u), g, 0xFFB8C8FF) ?? T(CharacterNames.Of(u.Icon).Split('-')[0], 0xFFB8C8FF);
         DrawText(name, sx + 14, y0 + 8);
-        var cls = T(GameNames.Class(u.Class) + (u.Ai ? " (컴퓨터 아군)" : ""), 0xFFB8C8FF);
+        var cls = T(GameNames.Class(u.Class) + (u.Ai && !_scene.Guardian(u) ? " (컴퓨터 아군)" : ""), 0xFFB8C8FF);
         DrawText(cls, sx + sw - cls.W - 16, y0 + 8);
         int cy = y0 + 8 + lineH;
         var stats = new[] { ($"LV {u.Level}", u.Team == 2 ? $"EX {u.Exp}" : ""), ($"공격 {u.Atk}", $"방어 {u.Def}"),

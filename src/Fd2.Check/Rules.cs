@@ -86,6 +86,9 @@ internal static class Rules
         Same("세이브 코드 바이트 왕복 — 다음 장 · 돈 · 동료 수 · 공통 가방", back1 is { } bc ? (bc.NextScene, bc.Gold, bc.Party.Count, string.Join(",", bc.Shared)) : default,
              (7, 12345, 1, "192,193"));
         Same("25장 화룡(유닛 표 1) 자리",s25.Units.Find(u => u.Form == 104) is { } dragon ? (dragon.X, dragon.Y) : (-1, -1), (10, 0));
+        // 지키는 짐승(편 1 인데 못 가는 땅) — 30장 처음 사람들 가운데 25장 화룡 하나뿐, 아군으로 그리지 않는다(버그 리포트 #19)
+        Seq("지키는 짐승(장 × 1000 + 모습)", Enumerable.Range(0, 30).SelectMany(i => new Scene(dir, i, pal, icons) is var sc ? sc.Units.Where(sc.Guardian).Select(u => i * 1000 + u.Form) : []),
+            [24104]);
         Scene30(dir, pal, icons);
         Scene9(dir, t, pal, icons);
 

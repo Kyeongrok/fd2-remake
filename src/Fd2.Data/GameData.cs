@@ -541,6 +541,12 @@ public sealed class Scene
 
     public bool Free(int x, int y) => Walkable(x, y) && UnitAt(x, y) == null;
 
+    /// <summary>
+    /// 지키는 짐승 — 원본의 편은 1(컴퓨터 아군)이지만 못 가는 땅(종류 5)에 서서 사건으로만 싸우는 사람. 25장 꼭대기에서 염룡검을 지키는 화룡(10,0).
+    /// 원작은 그림이 없는 사람이라 편이 드러나지 않는다 — 리메이크는 체력 막대 · 미니맵 · 동료 목록에서 아군으로 보이지 않게 적으로 그린다(버그 리포트 #19).
+    /// </summary>
+    public bool Guardian(Unit u) => u.Ai && Ground(u.X, u.Y) == 5;
+
     /// <summary>지형 — 타일 속성 셋째 바이트(4 풀밭 · 5 숲 · 6 모래 · 0 물 …). 원본은 이것을 전투 배경 BG.DAT 번호로 쓴다(sub_12E38).</summary>
     public int Terrain(int x, int y) => Inside(x, y) ? _attr[4 * _cells[y * Width + x] + 2] : 0;
 
