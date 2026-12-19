@@ -32,6 +32,34 @@ internal static class AiCheck
         }
     }
 
+    /// <summary>
+    /// 12장 북산길(장면 11) 남쪽 왼쪽 무리(버그 리포트 #21 · #22) — 우리 편이 (12,19) 언저리로 앞서 나가면, 예전에는 맨해튼으로만 다가가
+    /// x = 4 막다른 골목에 모두 끼였다. 원작(sub_14B78)처럼 이번 이동력으로 못 닿으면 이동비 28 길을 따라 걸으니 대부분 빠져나온다.
+    /// </summary>
+    public static void North12(string dir, GameTables t)
+    {
+        Console.WriteLine("\n[12장 남쪽 무리 — 길을 따라 걷기(sub_14B78)]");
+        var pal = GameFolder.Palette(dir);
+        var icons = new IconBank(Path.Combine(dir, "FDICON.B24"), pal);
+        var scene = new Scene(dir, 11, pal, icons);
+        var b = new Battle(scene, t, seed: 77);
+        foreach (var e in scene.Roster.ToList()) scene.Spawn(e);
+        foreach (var u in scene.Units) b.Setup(u);
+        var party = scene.Units.Where(u => u.Team == 2).ToList();
+        (int, int)[] at = [(12, 19), (13, 19), (12, 20)];
+        for (int i = 0; i < party.Count; i++)
+            if (i < at.Length) (party[i].X, party[i].Y) = at[i];
+            else party[i].Hp = 0;
+        var left = scene.Units.Where(u => u.Team == 0 && u.Alive && u.X <= 3 && u.Y is >= 29 and <= 32 && (u.AiByte & 15) == 0).ToList();
+        var ai = new BattleAi(b);
+        for (int turn = 0; turn < 8; turn++)
+            foreach (var u in scene.Units.Where(u => u.Team == 0 && u.Alive).ToList())
+                if (ai.Decide(u).Path is { Count: > 0 } path) (u.X, u.Y) = path[^1];
+        int outCount = left.Count(u => u.Y < 26);
+        Console.WriteLine($"  왼쪽 무리 {left.Count} 가운데 8턴 뒤 골목을 나온 수 {outCount}");
+        Same("왼쪽 무리 절반 넘게 골목을 빠져나옴", left.Count >= 4 && outCount * 2 > left.Count, true);
+    }
+
     public static void Run(string dir, GameTables t)
     {
         var pal = GameFolder.Palette(dir);

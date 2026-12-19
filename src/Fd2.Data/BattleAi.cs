@@ -37,7 +37,7 @@ public sealed class BattleAi(Battle battle)
     private Scene Scene => battle.Scene;
     private GameTables? Tables => battle.Tables;
 
-    /// <summary>길 찾기의 걸음 끝(sub_14121 · sub_14B78 의 28).</summary>
+    /// <summary>길 찾기의 이동비 끝(sub_14121 · sub_14B78 의 28).</summary>
     private const int MaxSteps = 28;
 
     private IEnumerable<Unit> Opponents(Unit u) => Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && o.Team == 0 != (u.Team == 0));
@@ -285,21 +285,21 @@ public sealed class BattleAi(Battle battle)
 
     /// <summary>
     /// 길 찾기 — 직업 이동비로 가장 싼 길(20 이상은 못 감). block 이면 상대가 선 칸은 못 지나간다(목표 칸은 된다).
-    /// goal 에 닿는 첫 칸까지, 걸음 수가 maxSteps 를 넘으면 버린다. 없으면 null.
+    /// goal 에 닿는 첫 칸까지, 이동비 합이 maxCost 를 넘으면 버린다(원작 sub_4E4F6 은 넷째 값을 이동력처럼 칸마다 이동비만큼 깎는다). 없으면 null.
     /// </summary>
-    private List<(int X, int Y)>? FindPath(Unit u, Func<(int X, int Y), bool> goal, bool block, int maxSteps)
+    private List<(int X, int Y)>? FindPath(Unit u, Func<(int X, int Y), bool> goal, bool block, int maxCost)
     {
         var costs = battle.MoveCosts(u);
         var foes = block ? Opponents(u).Select(o => (o.X, o.Y)).ToHashSet() : [];
         var start = (u.X, u.Y);
-        var dist = new Dictionary<(int X, int Y), (int Cost, int Steps)> { [start] = (0, 0) };
+        var dist = new Dictionary<(int X, int Y), int> { [start] = 0 };
         var prev = new Dictionary<(int X, int Y), (int X, int Y)>();
         var q = new PriorityQueue<(int X, int Y), int>();
         q.Enqueue(start, 0);
         ReadOnlySpan<(int, int)> dirs = [(0, 1), (-1, 0), (0, -1), (1, 0)];
         while (q.TryDequeue(out var c, out int cost))
         {
-            if (dist[c].Cost != cost) continue;
+            if (dist[c] != cost) continue;
             if (c != start && goal(c))
             {
                 var path = new List<(int X, int Y)>();
@@ -307,8 +307,6 @@ public sealed class BattleAi(Battle battle)
                 path.Reverse();
                 return path;
             }
-            int steps = dist[c].Steps;
-            if (steps >= maxSteps) continue;
             foreach (var (dx, dy) in dirs)
             {
                 var n = (c.X + dx, c.Y + dy);
@@ -316,8 +314,9 @@ public sealed class BattleAi(Battle battle)
                 if (step < 0 || step >= 20) continue;
                 if (foes.Contains(n) && !goal(n)) continue;
                 int nc = cost + step;
-                if (dist.TryGetValue(n, out var had) && had.Cost <= nc) continue;
-                dist[n] = (nc, steps + 1);
+                if (nc > maxCost) continue;
+                if (dist.TryGetValue(n, out var had) && had <= nc) continue;
+                dist[n] = nc;
                 prev[n] = c;
                 q.Enqueue(n, nc);
             }
@@ -327,21 +326,24 @@ public sealed class BattleAi(Battle battle)
 
     /// <summary>
     /// 목표 칸 쪽으로(sub_14B78) — 원작 그대로:
-    /// ① 상대를 피해 목표까지 갈 길이 없으면, 피하지 않는 길(28걸음)을 따라가며 실제로 걸어 닿을 수 있는 마지막 칸을 목표로 바꾼다.
+    /// ① 이번 이동력으로 목표 칸에 닿지 못하면(상대가 선 칸 · 상대 곁 멈춤도 셈 — 상대가 선 목표 칸은 늘 못 닿음),
+    ///    피하지 않는 길(이동비 28)을 따라가며 이번 이동력으로 닿는 마지막 칸을 목표로 바꾼다 — 그래서 벽을 돌아 길을 따라 걷는다.
+    ///    길이 28 보다 멀면 목표는 그대로(맨해튼 쪽으로만 다가가 벽 앞에 설 수 있다 — 원작도 같다).
     /// ② 이번 이동력으로 멈출 수 있는 칸(sub_14B16 — 위 줄부터 왼쪽부터) 가운데 목표와 맨해튼 거리가 가장 짧은 칸,
     ///    같으면 |dx − dy| 가 작은(대각선 쪽) 칸, 그래도 같으면 먼저 센 칸으로 간다.
     /// 예전에는 길 위에서 가장 먼 칸으로 가서, 목표 칸에 먼저 간 사람이 있으면 뒷사람이 길 위에 줄지어 섰다(곡우 버전과 다르다는 제보 w-108).
+    /// ① 의 첫 길 찾기 한도를 원작(유닛 +0x3B = 이동력)과 달리 99 로 두어, 멀리 길만 있으면 ① 을 건너뛰고 맨해튼으로만 다가가
+    /// 12장 남쪽 적들이 벽 앞에 끼였다(버그 리포트 #21 · #22).
     /// 제자리가 가장 가까우면 null.
     /// </summary>
     private AiPlan? WalkToward(Unit u, (int X, int Y) target)
     {
         if ((u.X, u.Y) == target) return null;
-        var goal = target;
-        if (FindPath(u, c => c == target, block: true, 99) == null
-            && FindPath(u, c => c == target, block: false, MaxSteps) is { } loose)
-            foreach (var c in loose)
-                if (FindPath(u, x => x == c, block: true, 99) != null) goal = c;
         var reach = battle.Reach(u);
+        var goal = target;
+        if (!reach.ContainsKey(target) && FindPath(u, c => c == target, block: false, MaxSteps) is { } loose)
+            foreach (var c in loose)
+                if (reach.ContainsKey(c)) goal = c;
         (int X, int Y)? best = null;
         int bestD = 255, bestB = 255;
         foreach (var c in Scene.Stops(reach, u).OrderBy(c => c.Y).ThenBy(c => c.X))
@@ -356,7 +358,7 @@ public sealed class BattleAi(Battle battle)
     /// <summary>행군(sub_16F55 → sub_14B78) — 우리 편이 목표 칸 쪽으로 이번 이동력만큼 걸을 길. 못 나아가면 빈 목록.</summary>
     public List<(int X, int Y)> MarchPath(Unit u, (int X, int Y) goal) => WalkToward(u, goal)?.Path.ToList() ?? [];
 
-    /// <summary>다가가기(sub_14121) — 상대를 피해 28걸음 안에서 가장 가까운 상대의 곁 칸을 찾아 그쪽으로.</summary>
+    /// <summary>다가가기(sub_14121) — 상대를 피해 이동비 28 안에서 가장 가까운 상대의 곁 칸을 찾아 그쪽으로.</summary>
     private AiPlan? Approach(Unit u)
     {
         var foes = Opponents(u).Select(o => (o.X, o.Y)).ToHashSet();
