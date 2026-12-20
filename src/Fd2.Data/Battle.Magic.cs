@@ -58,7 +58,7 @@ public sealed partial class Battle
             3 => o.Team == 2,
             _ => o.Team == 0 == (caster.Team == 0),
         };
-        var living = Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && Side(o));
+        var living = Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && Side(o) && !Scene.Guardian(o));   // 지키는 짐승은 마법에 들지 않는다(버그 리포트 #23)
         if (spell == 30)
         {
             int sx = Math.Sign(center.X - caster.X), sy = Math.Sign(center.Y - caster.Y);

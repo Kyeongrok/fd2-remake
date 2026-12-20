@@ -40,7 +40,9 @@ public sealed class BattleAi(Battle battle)
     /// <summary>길 찾기의 이동비 끝(sub_14121 · sub_14B78 의 28).</summary>
     private const int MaxSteps = 28;
 
-    private IEnumerable<Unit> Opponents(Unit u) => Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && o.Team == 0 != (u.Team == 0));
+    /// <summary>상대 — 지키는 짐승(<see cref="Scene.Guardian"/>)은 사건으로만 싸우므로 치지도 맞지도 않는다(버그 리포트 #23).</summary>
+    private IEnumerable<Unit> Opponents(Unit u) => Scene.Guardian(u) ? []
+        : Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && o.Team == 0 != (u.Team == 0) && !Scene.Guardian(o));
 
     private static AiPlan Rest => new() { Rest = true };
 
@@ -265,10 +267,10 @@ public sealed class BattleAi(Battle battle)
         if (ai && it.UseRange >= 16)
         {
             var line = ItemLine(u, it, c);
-            return Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && o.Team == 0 != (u.Team == 0) && line.Contains((o.X, o.Y))).ToList();
+            return Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && o.Team == 0 != (u.Team == 0) && !Scene.Guardian(o) && line.Contains((o.X, o.Y))).ToList();
         }
         return Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && (it.UseSide == 1 ? o.Team == 0 == (u.Team == 0) : o.Team == 0 != (u.Team == 0))
-                                      && Battle.InArea(o.X - c.X, o.Y - c.Y, it.UseArea, 0)).ToList();
+                                      && !Scene.Guardian(o) && Battle.InArea(o.X - c.X, o.Y - c.Y, it.UseArea, 0)).ToList();
     }
 
     /// <summary>컴퓨터가 쓰는 한 줄 물건(쓰는 거리 16 이상)의 칸 — 쓰는 사람 다음 칸부터 가운데 칸 쪽으로 (거리 − 16) 칸, 지도 안만(sub_149F8).</summary>
