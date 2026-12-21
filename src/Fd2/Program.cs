@@ -22,6 +22,7 @@ internal static class Program
         {
             dir = AskFolder();
             if (dir == null) return;
+            settings.RememberVersion(dir);
             settings.GameDir = dir;   // 손으로 고른 폴더는 다음에 켤 때도 그대로(자동으로 찾은 것은 남기지 않는다 — 기본 판이 바뀌면 따라가게)
             settings.Save();
         }

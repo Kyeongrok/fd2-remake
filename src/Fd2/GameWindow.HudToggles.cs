@@ -468,8 +468,24 @@ internal sealed partial class GameWindow
             else
             {
                 int at = label.LastIndexOf("  [", StringComparison.Ordinal);
+                // 「… [켬] — 상태」(고해상도) — 상태는 이름 밑 작은 줄로, 메뉴를 연 동안에도 지금 것으로(버그 리포트 #26: 상태가 붙으면 스위치가 「켬]」 글로 깨지고 까닭이 안 보였다)
+                string note = "";
+                if (at >= 0 && label.IndexOf(']', at) is > 0 and var end)
+                {
+                    if (label.StartsWith(HiResRow, StringComparison.Ordinal)) { label = label[..(end + 1)]; HiResInfo(ref label); }
+                    if (label.Length > end + 1) (note, label) = (label[(end + 1)..].TrimStart(' ', '—'), label[..(end + 1)]);
+                }
                 var name = Text.Render(at >= 0 ? label[..at] : label, body, 0xFFEEF0FF);
-                DrawText(name, m, rect.Y + (rowH - name.H) / 2);
+                if (note.Length > 0)
+                {
+                    var sub = Text.Render(note, small, 0xFFC4CAE6, bold: false);
+                    int room = _clientW - 2 * m - U(60);
+                    if (sub.W > room) sub = Text.Render(note[..Math.Max(1, note.Length * room / sub.W - 1)] + "…", small, 0xFFC4CAE6, bold: false);
+                    int ny = rect.Y + (rowH - name.H - sub.H) / 2;
+                    DrawText(name, m, ny);
+                    DrawText(sub, m, ny + name.H);
+                }
+                else DrawText(name, m, rect.Y + (rowH - name.H) / 2);
                 if (at >= 0)
                 {
                     string value = label[(at + 3)..].TrimEnd(']');
@@ -505,6 +521,9 @@ internal sealed partial class GameWindow
 
     /// <summary>모바일 메뉴의 쪽 — 0 맨 위(최대 넷), 1 화면 표시(켜고 끄기), 2 설정(소리 · 단축키), 3 에디트(돈 · 사람 고르기), 4 에디트 — 고른 사람 경험치.</summary>
     private int _mobilePage;
+
+    /// <summary>폰 설정의 고해상도 줄 이름.</summary>
+    private const string HiResRow = "고해상도(4배, 폰에서 차례로 만듦 · 느림)";
 
     /// <summary>에디트에서 고른 사람.</summary>
     private Unit? _editUnit;
@@ -652,7 +671,7 @@ internal sealed partial class GameWindow
                     }, default));
                 if (OperatingSystem.IsAndroid())
                 {
-                    string hi = $"고해상도(4배, 폰에서 차례로 만듦 · 느림)  [{(_settings.HiResPhone ? "켬" : "끔")}]";
+                    string hi = $"{HiResRow}  [{(_settings.HiResPhone ? "켬" : "끔")}]";
                     HiResInfo(ref hi);
                     _menu.Add((hi, () => { HiResToggle(); OpenTouchMenu(_menuIndex, 2); }, default));
                 }

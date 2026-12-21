@@ -26,7 +26,9 @@
     <ItemGroup>
         <ProjectReference Include="..\Fd2.Data\Fd2.Data.csproj" />
         <!-- 고해상도(w-104) — 업스케일 모델을 폰 CPU 로 돌린다 -->
-        <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+        <!-- native 를 빼지 않으면 꾸러미의 리눅스용 libonnxruntime.so(glibc — libdl.so.2)가 android-arm64 의 것으로 골라져 안드로이드용(aar)을 밀어낸다:
+             어느 폰에서도 못 열려 「고해상도 못 만듦」이 떴다(버그 리포트 #26). 안드로이드용 aar 은 꾸러미의 targets 가 따로 넣는다 -->
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" ExcludeAssets="native" />
     </ItemGroup>
 
     <!-- 윈도우판과 함께 쓰는 게임 로직 -->

@@ -21,7 +21,10 @@ public sealed class Motion
     /// <summary>소리 묶음이 든 FDOTHER 항목 번호, 없으면 -1.</summary>
     public int SoundEntry => SoundBank is >= 1 and <= 6 ? 47 + SoundBank : -1;
 
-    private Motion(List<MotionFrame> frames, int bank) { Frames = frames; SoundBank = bank; }
+    /// <summary>머리 [2] — 나눔 컷. 원작 sub_2CF30 은 이 앞(몸짓 · 첫 대상)을 따로, 여기부터 끝까지를 따로 튼다. 나누지 않으면 컷 수와 같다.</summary>
+    public int Split { get; }
+
+    private Motion(List<MotionFrame> frames, int bank, int split) { Frames = frames; SoundBank = bank; Split = split; }
 
     public static int Characters(string dir) => Dat.Count(Path.Combine(dir, "FIGANI.DAT")) / 3;
 
@@ -64,7 +67,7 @@ public sealed class Motion
                 Pixels = Rle.Decode(a, o + 13, w, h, pal),
             });
         }
-        return new Motion(frames, a[4]);
+        return new Motion(frames, a[4], a[2]);
     }
 }
 

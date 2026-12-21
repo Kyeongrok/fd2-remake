@@ -124,6 +124,10 @@ internal sealed partial class GameWindow
         _skillSheet = sheet;
     }
     private int _strikeFrame, _strikeHeld, _strikeDamage = -1;
+    /// <summary>이 치기의 모션을 튼 첫 컷 — 범위 마법의 둘째 대상부터는 0 이 아니다(<see cref="FollowStart"/>).</summary>
+    private int _strikeStart;
+    /// <summary>이번에 건 마법의 쓰는 사람 몸짓을 전투 화면에서 이미 보였나.</summary>
+    private bool _castShown;
     private bool _strikeMiss, _strikeCrit;
     private double _strikeClock, _strikeTail;
 
@@ -1463,6 +1467,7 @@ internal sealed partial class GameWindow
         _counter = null;
         _castSpell = -1;
         _castCaster = null;
+        _castShown = false;
         _afterStrikes = after;
     }
 
@@ -1607,9 +1612,10 @@ internal sealed partial class GameWindow
         SetupSkillSheet();
         _strikeFriendly = _strike.Heal > 0
                           || _strike.Spell >= 0 && _battle.SpellOf(_strike.Spell) is { Side: not 0 };
-        _strikeFrame = _strikeHeld = 0;
+        // 범위 마법의 둘째 대상부터는 쓰는 사람 몸짓을 되풀이하지 않는다(버그 리포트 #24)
+        _strikeStart = _castShown && _strike.Magic ? FollowStart() : 0;
+        (_strikeFrame, _strikeHeld) = (_strikeStart, 0);
         _strikeSounded = -1;
-        FrameSound();
         _strikeClock = 0;
         _strikeTail = 0;
         _strikeDamage = -1;
@@ -1618,6 +1624,7 @@ internal sealed partial class GameWindow
         if (StrikeOffScreen)
         {
             // 지도 위 마법 · 적 공격 장면 건너뛰기(모드) — 원작처럼 전투 화면 없이 그 자리에서 셈하고 알림만
+            FrameSound();
             ResolveStrike();
             var d = _strike.D;
             // 원작처럼 맞은 사람 머리 위에 숫자(오른 · 채운 값 / 피해) · MISS — 다 치고 한꺼번에 튀어 오른다(w-118)
@@ -1627,6 +1634,34 @@ internal sealed partial class GameWindow
             return;
         }
         _bs = BattleState.CutIn;
+        if (_castShown && _strike is { Magic: true, Skill: false })
+        {
+            // 몸짓 없이 곧바로 이 대상에게 — 쓰는 사람이 한 틀 비치지 않게 여기서 셈한다. 몸짓 소리도 다시 내지 않는다
+            _strikeSounded = _strikeFrame;
+            FirstHit();
+        }
+        else FrameSound();
+        _castShown |= _strike.Magic;
+    }
+
+    /// <summary>
+    /// 범위 마법의 둘째 대상부터 모션을 틀 첫 컷 — 원작은 몸짓을 한 번만 하고 대상만 바꿔 가며 효과를 보인다(sub_2FF01).
+    /// 마법은 마지막 컷(쓰는 사람은 안 보인다), 기술(sub_2CF30)은 모션의 나눔 컷부터(바꿔 끼운 이펙트가 있으면 그 이펙트 처음부터).
+    /// </summary>
+    private int FollowStart()
+    {
+        if (_strikeMotion is not { } m) return _strike.Skill ? 0 : 7;   // 모션이 없으면 8컷으로 센다(CutInTick)
+        if (!_strike.Skill) return m.Frames.Count - 1;
+        if (_skillSheet != null) return Math.Min(_strikeBodyEnd + 1, m.Frames.Count - 1);
+        return m.Split > 0 && m.Split < m.Frames.Count ? m.Split : 0;
+    }
+
+    /// <summary>맞는 컷에 닿았다 — 셈하고 나눠 보이기를 시작한다.</summary>
+    private void FirstHit()
+    {
+        int before = _strike.D.Hp;
+        ResolveStrike();
+        (_strikeHpBefore, _strikeHitsSeen, _strikeLastFrame) = (before, 1, _strikeFrame);
     }
 
     /// <summary>승리 뒤 함수가 도는 중 — 그동안 다시 판정하지 않는다.</summary>
@@ -1687,7 +1722,7 @@ internal sealed partial class GameWindow
     private int _strikeHpBefore, _strikeHitsSeen, _strikeLastFrame = -1;
 
     /// <summary>이 모션의 맞는 컷 수(무기 치기 · 기술만 나눈다 — 원작 sub_2CF30, 마법 · 회복은 한 번에).</summary>
-    private int StrikeHits => _strike.Spell >= 0 && !_strike.Skill || _strike.Heal > 0 || _strikeMotion == null ? 1 : Math.Max(1, _strikeMotion.Frames.Count(f => f.Hit != 0));
+    private int StrikeHits => _strike.Spell >= 0 && !_strike.Skill || _strike.Heal > 0 || _strikeMotion == null ? 1 : Math.Max(1, _strikeMotion.Frames.Skip(_strikeStart).Count(f => f.Hit != 0));
 
     /// <summary>지금까지 보인 피해 — 맞는 컷마다 몫을 더하고 마지막 컷에서 다 보인다(셈은 첫 맞는 컷에 한 번, 원작과 같은 합).</summary>
     private int ShownDamage => _strikeDamage <= 0 ? _strikeDamage : _strikeHitsSeen >= StrikeHits ? _strikeDamage : _strikeDamage * _strikeHitsSeen / StrikeHits;
@@ -1750,9 +1785,7 @@ internal sealed partial class GameWindow
         bool hitFrame = _strikeMotion == null ? _strikeFrame >= frames / 2 : _strikeMotion.Frames[_strikeFrame].Hit != 0 || _strikeFrame == frames - 1;
         if (_strikeDamage < 0 && hitFrame)
         {
-            int before = _strike.D.Hp;
-            ResolveStrike();
-            (_strikeHpBefore, _strikeHitsSeen, _strikeLastFrame) = (before, 1, _strikeFrame);
+            FirstHit();
         }
         else if (_strikeDamage >= 0 && _strikeFrame != _strikeLastFrame)
         {

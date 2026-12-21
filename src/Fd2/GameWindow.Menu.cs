@@ -266,7 +266,7 @@ internal sealed partial class GameWindow
     /// </summary>
     private void PickVersion()
     {
-        var versions = GameVersions.Discover(_settings.GameDir.Length > 0 ? [_settings.GameDir] : null);
+        var versions = FindVersions();
         IntPtr popup = Win32.CreatePopupMenu();
         for (int i = 0; i < versions.Count; i++)
         {
@@ -274,28 +274,50 @@ internal sealed partial class GameWindow
             Win32.AppendMenuW(popup, Win32.MF_STRING | (now ? Win32.MF_CHECKED : 0), (nuint)(i + 1), $"{versions[i].Name}   —   {versions[i].Dir}");
         }
         if (versions.Count == 0) Win32.AppendMenuW(popup, Win32.MF_STRING | Win32.MF_GRAYED, 0, "(찾은 버전이 없습니다)");
+        Win32.AppendMenuW(popup, Win32.MF_STRING, (nuint)(versions.Count + 1), "+ 버전 더하기 (게임 폴더 고르기)...");
         Win32.GetCursorPos(out var at);
         int pick = Win32.TrackPopupMenuEx(popup, Win32.TPM_RETURNCMD, at.X, at.Y, _hwnd, IntPtr.Zero);
         Win32.DestroyMenu(popup);
         if (pick <= 0) return;
+        if (pick == versions.Count + 1) { AddVersion(); return; }
         SwitchVersion(versions[pick - 1].Dir);
     }
 
     private partial List<(string Name, string Dir)> FindVersions() =>
-        GameVersions.Discover(_settings.GameDir.Length > 0 ? [_settings.GameDir, _dir] : [_dir]).Select(v => (v.Name, v.Dir)).ToList();
+        GameVersions.Discover([.. _settings.VersionDirs, .. _settings.GameDir.Length > 0 ? new[] { _settings.GameDir } : [], _dir]).Select(v => (v.Name, v.Dir)).ToList();
 
     /// <summary>판 바꾸기 — 고른 판을 설정에 적고(다음에 켤 때도 그 판), 그 판으로 다시 켠다.</summary>
     private partial void SwitchVersion(string dir)
     {
+        // 목록 밖 폴더에서 다른 버전으로 옮겨도 지금 버전이 목록에서 사라지지 않게 둘 다 남긴다(버그 리포트 #25)
+        _settings.RememberVersion(Path.GetFullPath(_dir));
+        _settings.RememberVersion(dir);
         _settings.GameDir = dir;
         _settings.Save();
         if (!Offscreen) Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { ArgumentList = { dir }, UseShellExecute = false });
         _running = false;
     }
 
-    private partial bool CanAddVersion() => false;
+    private partial bool CanAddVersion() => true;
 
-    private partial void AddVersion() { }
+    /// <summary>버전 더하기 — 게임 폴더를 고르면 목록에 남기고 그 버전으로 다시 켠다. 폰과 달리 베끼지 않고 그 폴더를 그대로 쓴다.</summary>
+    private partial void AddVersion()
+    {
+        if (Offscreen) return;
+        while (true)
+        {
+            string? picked = FolderPicker.Pick(_hwnd, "더할 용의기사2 게임 폴더 고르기 (FDFIELD.DAT 가 있는 폴더)");
+            if (picked == null) return;
+            if (GameFolder.Accept(picked) is { } dir)
+            {
+                if (SameDir(dir, _dir)) { Toast("지금 켜져 있는 버전입니다"); return; }
+                SwitchVersion(dir);
+                return;
+            }
+            const int IDRETRY = 4;
+            if (Win32.MessageBoxW(_hwnd, $"'{picked}' 에 {GameFolder.Missing(picked)} 가 없습니다.\n다른 폴더를 고르시겠어요?", "FD2", 0x05 | 0x30) != IDRETRY) return;
+        }
+    }
 
     /// <summary>PC 의 판은 사용자가 둔 폴더(바탕화면 · 다운로드 등)라 지우지 않는다.</summary>
     private partial bool CanDeleteVersion(string dir) => false;

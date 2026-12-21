@@ -17,6 +17,15 @@ internal sealed class Settings
     /// <summary>게임 > 판 고르기로 고른 게임 폴더 — 인자 · FD2_DIR 가 없을 때 쓴다. 비면 바탕화면의 원본 판 폴더.</summary>
     public string GameDir { get; set; } = "";
 
+    /// <summary>「+ 버전 더하기」 · 폴더 고르기로 고른 게임 폴더들(PC) — 바탕화면 · 다운로드 · 문서 밖이어도 버전 목록에 남는다(버그 리포트 #25).</summary>
+    public List<string> VersionDirs { get; set; } = [];
+
+    /// <summary>고른 게임 폴더를 버전 목록에 남긴다(이미 있으면 그대로).</summary>
+    public void RememberVersion(string dir)
+    {
+        if (dir.Length > 0 && !VersionDirs.Contains(dir, StringComparer.OrdinalIgnoreCase)) VersionDirs.Add(dir);
+    }
+
     /// <summary>설치할 때 만든 무작위 번호 — 버그 리포트에 붙는다(누구인지는 모른다).</summary>
     public string InstallId { get; set; } = "";
 
