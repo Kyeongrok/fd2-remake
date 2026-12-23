@@ -85,6 +85,7 @@ internal sealed partial class GameWindow
     private void OpenTownMenu(int building)
     {
         if (_campaign is not { } c || _tables?.ShopFor(c.NextScene) is not { } shop) { OpenOverMenu(); return; }
+        _enemyPhase = false;   // 적 차례에 끝난 싸움(지고 기록 부르기 · 반격으로 이기기) 뒤 마을에서 ESC · 메뉴 · 파티 단추가 안 보였다(버그 리포트 #28)
         c.DropEarlyJoiners();
         SweepRecords();
         _town = new Town(c, _battle);
