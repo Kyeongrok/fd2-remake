@@ -338,12 +338,12 @@ public sealed class BattleAi(Battle battle)
     /// 12장 남쪽 적들이 벽 앞에 끼였다(버그 리포트 #21 · #22).
     /// 제자리가 가장 가까우면 null.
     /// </summary>
-    private AiPlan? WalkToward(Unit u, (int X, int Y) target)
+    private AiPlan? WalkToward(Unit u, (int X, int Y) target, int maxCost = MaxSteps)
     {
         if ((u.X, u.Y) == target) return null;
         var reach = battle.Reach(u);
         var goal = target;
-        if (!reach.ContainsKey(target) && FindPath(u, c => c == target, block: false, MaxSteps) is { } loose)
+        if (!reach.ContainsKey(target) && FindPath(u, c => c == target, block: false, maxCost) is { } loose)
             foreach (var c in loose)
                 if (reach.ContainsKey(c)) goal = c;
         (int X, int Y)? best = null;
@@ -357,8 +357,23 @@ public sealed class BattleAi(Battle battle)
         return new AiPlan { Path = Scene.PathTo(reach, stop), Goal = target };
     }
 
-    /// <summary>행군(sub_16F55 → sub_14B78) — 우리 편이 목표 칸 쪽으로 이번 이동력만큼 걸을 길. 못 나아가면 빈 목록.</summary>
-    public List<(int X, int Y)> MarchPath(Unit u, (int X, int Y) goal) => WalkToward(u, goal)?.Path.ToList() ?? [];
+    /// <summary>
+    /// 행군(sub_16F55 → sub_14B78) — 우리 편이 목표 칸 쪽으로 이번 이동력만큼 걸을 길. 못 나아가면 빈 목록.
+    /// 원작은 길이 이동비 28 보다 멀면 맨해튼으로만 다가가 엉뚱한 벽 앞에 끼인다 — 우리 편 행군만 끝까지 길을 찾는다(버그 리포트 #31, 적은 원작 그대로).
+    /// 갈 수 없는 칸(벽 · 물)을 골랐으면 그 칸에서 가장 가까운, 갈 수 있는 칸으로.
+    /// </summary>
+    public List<(int X, int Y)> MarchPath(Unit u, (int X, int Y) goal)
+    {
+        const int far = 1 << 20;
+        if ((u.X, u.Y) != goal && FindPath(u, c => c == goal, block: false, far) == null)
+        {
+            var from = goal;
+            int Off((int X, int Y) c) => Math.Abs(c.X - from.X) + Math.Abs(c.Y - from.Y);
+            foreach (var c in Enumerable.Range(0, Scene.Height).SelectMany(y => Enumerable.Range(0, Scene.Width).Select(x => (X: x, Y: y))).OrderBy(Off))
+                if (c == (u.X, u.Y) || FindPath(u, p => p == c, block: false, far) != null) { goal = c; break; }
+        }
+        return WalkToward(u, goal, far)?.Path.ToList() ?? [];
+    }
 
     /// <summary>다가가기(sub_14121) — 상대를 피해 이동비 28 안에서 가장 가까운 상대의 곁 칸을 찾아 그쪽으로.</summary>
     private AiPlan? Approach(Unit u)

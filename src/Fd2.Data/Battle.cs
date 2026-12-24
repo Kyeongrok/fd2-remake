@@ -314,8 +314,14 @@ public sealed partial class Battle
         return e;
     }
 
-    /// <summary>최대 레벨 — 원작은 50(카일 · 워터 110), 리메이크는 모두 999(사용자 요청 w-123). 256 이상은 세이브 +40 · +41 에(<see cref="HeroRecord.Level"/>).</summary>
-    public const int LevelCap = 999;
+    /// <summary>고를 수 있는 레벨 제한(모드, 버그 리포트 #32).</summary>
+    public static readonly int[] LevelCaps = [40, 45, 50, 999];
+
+    /// <summary>
+    /// 최대 레벨 — 원작은 50(카일 · 워터 110), 리메이크는 모두 같은 값: 게임이 설정 「레벨 제한」(기본 40)을 넣는다. 안 넣으면 999(w-123).
+    /// 이미 넘은 사람은 깎지 않고 경험만 안 받는다. 256 이상은 세이브 +40 · +41 에(<see cref="HeroRecord.Level"/>).
+    /// </summary>
+    public static int LevelCap { get; set; } = 999;
     public static int MaxLevel(Unit u) => LevelCap;
 
     /// <summary>

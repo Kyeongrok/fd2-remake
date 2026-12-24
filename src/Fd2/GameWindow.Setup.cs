@@ -38,8 +38,8 @@ internal sealed partial class GameWindow
 
     private static readonly string[] SetupTabNames = ["기본", "모드"];
 
-    /// <summary>탭의 한 줄 — 켜고 끄기(On · Flip) 또는 막대(Volume: 0 배경음악 · 1 효과음).</summary>
-    private sealed record SetupItem(string Label, Func<bool>? On = null, Action? Flip = null, int Volume = -1, string? Note = null);
+    /// <summary>탭의 한 줄 — 켜고 끄기(On · Flip), 누를 때마다 다음 값(Value · Flip) 또는 막대(Volume: 0 배경음악 · 1 효과음).</summary>
+    private sealed record SetupItem(string Label, Func<bool>? On = null, Action? Flip = null, int Volume = -1, string? Note = null, Func<string>? Value = null);
 
     private List<SetupItem> SetupItems() => _setupTab == 0
         ?
@@ -58,6 +58,7 @@ internal sealed partial class GameWindow
             new("미니맵 보물상자", () => _settings.MiniChests, () => _settings.MiniChests = !_settings.MiniChests),
             new("적 공격 장면 건너뛰기", () => _settings.SkipEnemyFights, () => _settings.SkipEnemyFights = !_settings.SkipEnemyFights),
             new("아군 법사 이동 후 마법", () => _settings.MoveThenCast, () => _settings.MoveThenCast = !_settings.MoveThenCast, Note: "끄면 제자리에서만 마법"),
+            new("레벨 제한", Flip: NextLevelCap, Note: "이미 넘은 동료는 그대로, 경험만 멈춤", Value: () => $"{_settings.LevelCap}"),
             new("마법 피해 · 회복 %", () => _settings.SpellDamagePct, () => _settings.SpellDamagePct = !_settings.SpellDamagePct),
             new("필살기 몸짓 · 이펙트 따로", () => _settings.SplitSkillMotion, () => _settings.SplitSkillMotion = !_settings.SplitSkillMotion, Note: "끄면 원작 그대로"),
             new("컴퓨터 아군 직접 조종", () => _settings.ControlAllies, () => _settings.ControlAllies = !_settings.ControlAllies),
@@ -280,6 +281,12 @@ internal sealed partial class GameWindow
             int nameY = note != null ? ry + (rowH - name.H - note.H) / 2 : ry + (rowH - name.H) / 2;
             DrawText(name, x + m, nameY);
             if (note != null) DrawText(note, x + m, nameY + name.H);
+            if (it.Value != null)
+            {
+                var val = Text.Render($"{it.Value()}  ▶", body, 0xFFE8C870);
+                DrawText(val, x + w - m - val.W, ry + (rowH - val.H) / 2);
+                continue;
+            }
             if (it.Flip != null)
             {
                 // 켜고 끄기 단추 — 폰 메뉴와 같은 금색 알약

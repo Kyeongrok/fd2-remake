@@ -131,12 +131,23 @@ internal sealed partial class GameWindow
     internal void Start()
     {
         _running = true;
+        SetLevelCap(_settings.LevelCap);
         UploadBugs();   // 지난번에 못 보낸 버그 리포트가 있으면 뒤에서 보낸다
         PlayStartup();   // 지난번 끝내지 못한 판 · 못 보낸 플레이 통계
         LoadScene(0);
         if (PickVersionFirst && !Offscreen && OpenVersions(StartOpeningOrTitle, min: 2)) return;
         StartOpeningOrTitle();
     }
+
+    /// <summary>레벨 제한을 고른다(모르는 값이면 40) — 바로 든다.</summary>
+    private void SetLevelCap(int cap)
+    {
+        if (!Battle.LevelCaps.Contains(cap)) cap = Battle.LevelCaps[0];
+        _settings.LevelCap = Battle.LevelCap = cap;
+    }
+
+    /// <summary>다음 레벨 제한으로(폰 메뉴 · Setup 줄을 누를 때마다).</summary>
+    private void NextLevelCap() => SetLevelCap(Battle.LevelCaps[(Array.IndexOf(Battle.LevelCaps, _settings.LevelCap) + 1) % Battle.LevelCaps.Length]);
 
     /// <summary>창(안드로이드는 그릴 판) 크기가 바뀌었다.</summary>
     internal void SetClientSize(int w, int h)

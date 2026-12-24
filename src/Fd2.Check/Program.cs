@@ -29,6 +29,8 @@ internal static class Program
         Rules.Run(dir, t);
         AiCheck.Run(dir, t);
         AiCheck.March(dir, t);
+        AiCheck.March7(dir, t);
+        AiCheck.CapAndClear(dir, t);
         AiCheck.North12(dir, t);
         AiCheck.Cannon(dir, t);
 

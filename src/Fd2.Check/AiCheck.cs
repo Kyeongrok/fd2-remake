@@ -32,6 +32,77 @@ internal static class AiCheck
         }
     }
 
+    /// <summary>7장 — 갈 수 있는 모든 칸으로 되풀이해 행군하면 닿나(버그 리포트 #31: 이동비 28 보다 멀면 벽 앞에 끼였다).</summary>
+    public static void March7(string dir, GameTables t)
+    {
+        Console.WriteLine("\n[7장 — 먼 칸으로 행군]");
+        var pal = GameFolder.Palette(dir);
+        var scene = new Scene(dir, 6, pal, new IconBank(Path.Combine(dir, "FDICON.B24"), pal));
+        var b = new Battle(scene, t, seed: 77);
+        foreach (var x in scene.Units) b.Setup(x);
+        var u = scene.Units.Where(x => x.Team == 2 && x.Hp > 0).OrderBy(x => x.Slot).First();
+        foreach (var x in scene.Units) if (x != u) x.Hp = 0;
+        var home = (u.X, u.Y);
+        var ai = new BattleAi(b);
+        var costs = b.MoveCosts(u);
+        var land = new HashSet<(int X, int Y)> { home };   // 걸어서 닿는 땅
+        var q = new Queue<(int X, int Y)>(land);
+        while (q.TryDequeue(out var c))
+            foreach (var (dx, dy) in new[] { (0, 1), (1, 0), (0, -1), (-1, 0) })
+                if (scene.MoveCost(c.X + dx, c.Y + dy, costs) is >= 0 and < 20 && land.Add((c.X + dx, c.Y + dy))) q.Enqueue((c.X + dx, c.Y + dy));
+        (int X, int Y) March((int X, int Y) goal)
+        {
+            (u.X, u.Y) = home;
+            for (int turn = 0; turn < 80 && ai.MarchPath(u, goal) is { Count: > 0 } path; turn++) (u.X, u.Y) = path[^1];
+            return (u.X, u.Y);
+        }
+        Same($"닿지 못한 칸(갈 수 있는 {land.Count}칸 가운데)", land.Count(g => March(g) != g), 0);
+        int far = 0, walls = 0;
+        for (int y = 0; y < scene.Height; y++)
+            for (int x = 0; x < scene.Width; x++)
+            {
+                if (land.Contains((x, y))) continue;
+                walls++;
+                var at = March((x, y));
+                if (Math.Abs(at.X - x) + Math.Abs(at.Y - y) > land.Min(c => Math.Abs(c.X - x) + Math.Abs(c.Y - y))) far++;
+            }
+        Same($"못 가는 칸({walls})을 고르면 가장 가까운 땅에 서지 않은 수", far, 0);
+    }
+
+    /// <summary>레벨 제한(버그 리포트 #32) · 기록 지우기(#33).</summary>
+    public static void CapAndClear(string dir, GameTables t)
+    {
+        Console.WriteLine("\n[레벨 제한 · 기록 지우기]");
+        var pal = GameFolder.Palette(dir);
+        var scene = new Scene(dir, 0, pal, new IconBank(Path.Combine(dir, "FDICON.B24"), pal));
+        var b = new Battle(scene, t, seed: 77);
+        foreach (var x in scene.Units) b.Setup(x);
+        var u = scene.Units.First(x => x.Slot == 0);
+        int keep = Battle.LevelCap;
+        Battle.LevelCap = 40;
+        (u.Level, u.Exp) = (39, 0);
+        b.GainExp(u, b.LevelUpExp * 5);
+        Same("제한 40 — 39 에서 다섯 레벨치 경험", (u.Level, u.Exp), (40, 0));
+        (u.Level, u.Exp) = (47, 30);
+        b.GainExp(u, b.LevelUpExp);
+        Same("제한 40 — 이미 47 이면 그대로", (u.Level, u.Exp), (47, 30));
+        Battle.LevelCap = 50;
+        b.GainExp(u, b.LevelUpExp);
+        Same("제한을 50 으로 올리면 다시 오름", (u.Level, u.Exp), (48, 30));
+        Battle.LevelCap = keep;
+
+        var f = SaveFile.New();
+        for (int k = 0; k < SaveFile.Slots; k++) f.WriteSlot(k, new Campaign { NextScene = k + 1, Gold = 100 * k });
+        f.WriteBattle(new BattleRecord { Scene = 6, Turn = 3 });
+        f.ClearSlot(1);
+        f = SaveFile.FromBytes(f.ToBytes(), f.SharedJson)!;
+        Seq("기록 2 만 지움 — 남은 장면", Enumerable.Range(0, 4).Select(k => f.SlotScene(k) ?? -1), [1, -1, 3, 4]);
+        Same("그래도 전황은 남음", f.ReadBattle()?.Turn, 3);
+        f.ClearBattle();
+        f = SaveFile.FromBytes(f.ToBytes(), f.SharedJson)!;
+        Same("전황만 지움", (f.ReadBattle() == null, f.SlotScene(0), f.SlotScene(3)), (true, 1, 4));
+    }
+
     /// <summary>
     /// 12장 북산길(장면 11) 남쪽 왼쪽 무리(버그 리포트 #21 · #22) — 우리 편이 (12,19) 언저리로 앞서 나가면, 예전에는 맨해튼으로만 다가가
     /// x = 4 막다른 골목에 모두 끼였다. 원작(sub_14B78)처럼 이번 이동력으로 못 닿으면 이동비 28 길을 따라 걸으니 대부분 빠져나온다.

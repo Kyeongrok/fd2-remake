@@ -1203,7 +1203,7 @@ internal sealed partial class GameWindow
         _sysAt = _cursor;   // 십자 단추는 연 자리에 고정
         _sysButtons = [7, 5, 6, 4];
         _menu.Add(("기록", OpenRecordMenu, default));
-        if (!_enemyPhase) _menu.Add(("행군", () => AskSys(TxtAskMarch, () => SysBanner(TxtMarch, "전원 행군합니다.", StartMarch)), default));
+        if (!_enemyPhase) _menu.Add(("행군", AskMarch, default));
         _menu.Add(("설정", () => { if (TouchUi) OpenTouchMenu(0, 2); else { _menu.Clear(); _bs = BattleState.Select; OpenVolume(); } }, default));   // 폰은 설정 쪽(소리 · 단축키)
         _menu.Add(("턴 끝", () => AskSys(TxtAskEnd, () => SysBanner(TxtEnd, "예. 이번 차례 끝냅니다.", EndPlayerTurn)), default));
         _menuIndex = 0;   // 원작 sub_16F55 처럼 처음 고른 것은 위 「기록」(저장 · 불러오기로 곧바로, 카페 제보 w-110)
@@ -1356,11 +1356,23 @@ internal sealed partial class GameWindow
     /// </summary>
     private void StartMarch()
     {
-        _marchGoal = _cursor;
         _marchOrder.Clear();
         _marchOrder.AddRange(Controlled.Where(u => !u.Acted && !u.Paralyzed).OrderBy(u => u.Slot));
         _marchNow = null;
         _bs = BattleState.March;
+    }
+
+    /// <summary>
+    /// 행군할까 묻는다 — 목표는 메뉴를 연 칸으로 여기서 정한다. 전에는 「전원 행군합니다」 알림이 끝날 때의 커서 칸이라, 알림을 넘기려고
+    /// 누른 칸(또는 마우스가 지나간 칸)으로 가 버렸다(버그 리포트 #31). 묻는 동안 그 칸이 창에 안 가리게 화면 위쪽에 보인다.
+    /// </summary>
+    private void AskMarch()
+    {
+        _marchGoal = _cursor = _sysAt;
+        int mw = _scene.Width * T, mh = _scene.Height * T;
+        if (mw > _boardW) _camX = Math.Clamp(_marchGoal.X * T + T / 2 - _boardW / 2, -CamOver, mw - _boardW + CamOver);
+        if (mh > _boardH) _camY = Math.Clamp(_marchGoal.Y * T + T / 2 - _boardH / 4, -CamOver, mh - _boardH + CamOver);
+        AskSys(TxtAskMarch, () => SysBanner(TxtMarch, "전원 행군합니다.", StartMarch));
     }
 
     private (int X, int Y) _marchGoal;
@@ -2128,6 +2140,7 @@ internal sealed partial class GameWindow
         }
 
         if (!bigMini && _bs is BattleState.Select or BattleState.Target or BattleState.Moving && !_mouseMoved) DrawCursor();   // 마우스를 쓰는 동안에는 커서를 숨긴다
+        if (AskBoxOpen && _askLine == TxtAskMarch) DrawCursor();   // 행군 — 어디로 가는지
         if (_bs == BattleState.Menu) DrawMenu(fs);
 
         DrawBannerBox(fs);

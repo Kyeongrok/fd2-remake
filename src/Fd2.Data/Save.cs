@@ -162,6 +162,20 @@ public sealed class SaveFile
         _shared[k.ToString()] = c.Shared.ToList();
     }
 
+    /// <summary>슬롯 k 를 비운다(기록 지우기, 버그 리포트 #33).</summary>
+    public void ClearSlot(int k)
+    {
+        Array.Fill(Data, (byte)Empty, SlotAt(k), SlotSize);
+        _shared.Remove(k.ToString());
+    }
+
+    /// <summary>싸움 중 기록을 비운다 — 마을 슬롯은 그대로.</summary>
+    public void ClearBattle()
+    {
+        Array.Fill(Data, (byte)Empty, 0, SlotBase);
+        _shared.Remove("battle");
+    }
+
     // ── 싸움 중 기록 ────────────────────────────────────────────────────────
 
     /// <summary>싸움 중 기록의 장면 — 없으면 null.</summary>

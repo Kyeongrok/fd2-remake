@@ -316,7 +316,7 @@ internal sealed partial class GameWindow
     {
         var list = new List<(string, Campaign)>();
         _slotFiles.Clear();
-        void Add(string label, Campaign c, string file) { list.Add((label, c)); _slotFiles[c] = file; }
+        void Add(string label, Campaign c, string file, int slot = -1) { list.Add((label, c)); _slotFiles[c] = (file, slot); }
         // 카드 큰 글은 장(전황은 「3장」, 기록은 「3장 앞」), 아랫줄에 어느 칸인지 · 턴 · 동료 · 돈(사용자 요청 w-105)
         var mine = SaveFile.Load(SavePath);
         for (int k = 0; k < BattleSlots; k++)
@@ -327,13 +327,13 @@ internal sealed partial class GameWindow
         foreach (var (k, b) in autos)
             Add($"{ChapterName(b!.Scene)} — 자동 · {b.Turn}턴 · {SavedAt(BattleSlotPath(true, k))}", BattleCampaign(b), BattleSlotPath(true, k));
         for (int k = 0; k < SaveFile.Slots; k++)
-            if (mine.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 기록 {k + 1} · {SlotDetail(c)}", c, SavePath);
+            if (mine.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 기록 {k + 1} · {SlotDetail(c)}", c, SavePath, k);
         if (File.Exists(OriginalSavePath))
         {
             var orig = SaveFile.Load(OriginalSavePath);
             if (orig.ReadBattle() is { } ob && ob.Scene < _sceneCount) Add($"{ChapterName(ob.Scene)} — 원작 전황 · {ob.Turn}턴", BattleCampaign(ob), OriginalSavePath);
             for (int k = 0; k < SaveFile.Slots; k++)
-                if (orig.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 원작 기록 {k + 1} · {SlotDetail(c)}", c, OriginalSavePath);
+                if (orig.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 원작 기록 {k + 1} · {SlotDetail(c)}", c, OriginalSavePath, k);
         }
         return list;
     }
@@ -374,19 +374,48 @@ internal sealed partial class GameWindow
     /// <summary>파일 공유 창 띄우기(파일들, 제목, 함께 갈 글) — 안드로이드 MainActivity 가 채운다. PC 는 없음(단추도 안 보인다).</summary>
     internal static Action<string[], string, string>? SaveSharer = null;
 
-    /// <summary>불러오기 카드마다 그 기록이 든 파일.</summary>
-    private readonly Dictionary<Campaign, string> _slotFiles = new(ReferenceEqualityComparer.Instance);
+    /// <summary>불러오기 카드마다 그 기록이 든 파일과 마을 기록 칸(−1 이면 싸움 중 기록).</summary>
+    private readonly Dictionary<Campaign, (string Path, int Slot)> _slotFiles = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>보낼 기록 고르기 중 — 카드를 누르면 불러오지 않고 보낸다.</summary>
     private bool _shareMode;
 
+    /// <summary>고르기 중 카드를 누르면 지운다(버그 리포트 #33) — 여러 개를 이어 지울 수 있게 「고르기 그만」까지 남는다.</summary>
+    private bool _pickForDelete;
+
+    private void OpenDeletePick()
+    {
+        PlaySfx(Sound.UiBank, Sound.Menu);
+        _shareMode = _pickForDelete = !(_shareMode && _pickForDelete);
+    }
+
+    /// <summary>고른 기록을 묻고 지운다 — 원작 폴더의 기록은 읽기만 하므로 안 지운다.</summary>
+    private void AskDeleteSave(string label, Campaign c)
+    {
+        if (!_slotFiles.TryGetValue(c, out var at)) return;
+        if (at.Path == OriginalSavePath) { Toast("원작 폴더의 기록은 지우지 않습니다"); return; }
+        AskChoice("이 기록을 지울까요? 되돌릴 수 없습니다", [$"지우기: {label}"], _ =>
+        {
+            try
+            {
+                var save = SaveFile.Load(at.Path);
+                if (at.Slot >= 0) save.ClearSlot(at.Slot); else save.ClearBattle();
+                save.Save(at.Path);
+                _hasSaves = null;
+                _continueDirty = true;
+                Toast("지웠습니다");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast($"지우지 못했습니다 — {e.Message}"); }
+        });
+    }
 
     private void PickSlot(string label, Campaign c)
     {
         if (!_shareMode) { ContinueFrom(c); return; }
+        if (_pickForDelete) { AskDeleteSave(label, c); return; }
         _shareMode = false;
         if (_pickForCode) { UploadSaveCode(label, c); return; }   // 코드로 올리기(w-171, GameWindow.SaveCode.cs)
-        if (!_slotFiles.TryGetValue(c, out var path) || !File.Exists(path)) { Toast("보낼 파일을 찾지 못했습니다"); return; }
+        if (!_slotFiles.TryGetValue(c, out var from) || from.Path is var path && !File.Exists(path)) { Toast("보낼 파일을 찾지 못했습니다"); return; }
         try
         {
             // 다른 앱에 내는 곳(안드로이드 SaveShare.Files 가 이 폴더만 낸다)에 원래 이름 그대로 베낀다 — 받은 쪽은 기록 폴더에 넣기만

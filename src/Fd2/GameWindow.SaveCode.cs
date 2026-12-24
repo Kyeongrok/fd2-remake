@@ -9,7 +9,7 @@ namespace Fd2;
 /// 세이브 공유(w-169 · w-171) — 불러오기 화면 아래 「세이브 공유」.
 /// <list type="bullet">
 /// <item>코드로 올리기 — 기록 하나를 버그 리포트 받는 곳(Cloudflare, <c>tools/bug-worker</c> 의 <c>POST /v1/save</c>)에 올리고 짧은 코드(「K7Q-29M」)를 받는다. 계정 없음, 3일 보관.</item>
-/// <item>코드로 받기 — 다른 기기(PC · 폰 어느 쪽이든)에서 그 코드를 넣으면 빈 기록 칸에 들어온다.</item>
+/// <item>코드로 받기 — 다른 기기(PC · 폰 어느 쪽이든)에서 그 코드를 넣으면 빈 기록 칸에 들어온다(빈 칸이 없으면 덮어쓸 칸을 고른다).</item>
 /// <item>(폰) 파일로 보내기 — 카톡 · 이메일로 세이브 파일 그대로(<see cref="SaveSharer"/>).</item>
 /// </list>
 /// 올리는 것은 고른 기록 하나만 든 원작 FD2.SAV 꼴 파일(+ 공통 가방)이라 받는 쪽의 다른 기록은 건드리지 않는다. 올려도 이 기기 기록은 그대로다.
@@ -43,9 +43,9 @@ internal sealed partial class GameWindow
         if (_shareMode) { _shareMode = false; PlaySfx(Sound.UiBank, Sound.Menu); return; }   // 고르기 중이면 그만
         PlaySfx(Sound.UiBank, Sound.Menu);
         var items = new List<(string Label, Action Do)>();
-        if (_continueList.Count > 0) items.Add(("코드로 올리기 — 다른 기기(PC · 폰)에서 코드로 받기", () => { _pickForCode = true; _shareMode = true; }));
+        if (_continueList.Count > 0) items.Add(("코드로 올리기 — 다른 기기(PC · 폰)에서 코드로 받기", () => { (_pickForCode, _pickForDelete) = (true, false); _shareMode = true; }));
         items.Add(("코드로 받기", AskCodeToReceive));
-        if (SaveSharer != null && _continueList.Count > 0) items.Add(("파일로 보내기 — 카톡 · 이메일 · 메신저", () => { _pickForCode = false; _shareMode = true; }));
+        if (SaveSharer != null && _continueList.Count > 0) items.Add(("파일로 보내기 — 카톡 · 이메일 · 메신저", () => { (_pickForCode, _pickForDelete) = (false, false); _shareMode = true; }));
         AskChoice("세이브 공유", items.Select(i => i.Label).ToArray(), i => { if (i >= 0 && i < items.Count) items[i].Do(); });
     }
 
@@ -102,7 +102,7 @@ internal sealed partial class GameWindow
     // ── 받기 ──
 
     private void AskCodeToReceive() =>
-        AskLine("코드로 받기", "다른 기기에서 올린 세이브 코드를 넣으세요(대시 · 소문자 상관없음).\n받은 기록은 빈 칸에 들어가고, 이 기기의 다른 기록은 그대로입니다.", "예: K7Q-29M", ReceiveSaveCode);
+        AskLine("코드로 받기", "다른 기기에서 올린 세이브 코드를 넣으세요(대시 · 소문자 상관없음).\n받은 기록은 빈 칸에 들어갑니다. 빈 칸이 없으면 덮어쓸 칸을 고릅니다.", "예: K7Q-29M", ReceiveSaveCode);
 
     private void ReceiveSaveCode(string input)
     {
@@ -128,10 +128,11 @@ internal sealed partial class GameWindow
                 var file = SaveFile.FromBytes(Convert.FromBase64String(r.GetProperty("save").GetString() ?? ""), shared);
                 if (file == null) { Toast("받은 세이브가 망가졌습니다"); return; }
                 string where = kind == "battle" ? PutBattle(file) : PutSlot(file);
+                if (where.Length == 0 && (kind == "battle" ? file.ReadBattle() == null : file.ReadSlot(0) == null)) { Toast("받은 세이브가 망가졌습니다"); return; }
                 bool other = !(r.GetProperty("game").GetString() ?? "").StartsWith(key, StringComparison.OrdinalIgnoreCase);
+                if (where.Length == 0) { _codeFull = new(file, kind == "battle"); return; }   // 빈 칸이 없다 — 덮어쓸 칸을 고른다(버그 리포트 #33)
                 _continueDirty = true;
-                Toast(where.Length == 0 ? "넣을 빈 칸이 없습니다 — 기록 하나를 비우고 다시 받으세요"
-                    : $"받았습니다 — {where}{(other ? " (다른 원작 버전에서 올린 기록)" : "")}");
+                Toast($"받았습니다 — {where}{(other ? " (다른 원작 버전에서 올린 기록)" : "")}");
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException
                                       or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException)
@@ -139,6 +140,36 @@ internal sealed partial class GameWindow
                 Toast($"받지 못했습니다 — {e.Message}");
             }
             finally { _codeBusy = false; }
+        });
+    }
+
+    /// <summary>받았는데 넣을 빈 칸이 없는 기록 — 타이틀 틀(게임 스레드)에서 덮어쓸 칸을 묻는다.</summary>
+    private sealed record FullCode(SaveFile File, bool IsBattle);
+
+    private volatile FullCode? _codeFull;
+
+    private void PollCodeFull()
+    {
+        if (_codeFull is not { } got) return;
+        _codeFull = null;
+        var mine = SaveFile.Load(SavePath);
+        var rows = got.IsBattle
+            ? Enumerable.Range(0, BattleSlots).Select(k => ReadBattleAt(BattleSlotPath(false, k)) is { } b
+                ? $"전황 {k + 1} — {ChapterName(b.Scene)} {b.Turn}턴 · {SavedAt(BattleSlotPath(false, k))}" : $"전황 {k + 1} — 빈 칸")
+            : Enumerable.Range(0, SaveFile.Slots).Select(k => $"기록 {k + 1} — {(mine.ReadSlot(k) is { } c ? $"{ChapterName(c.NextScene)} 앞 · {SlotDetail(c)}" : "빈 칸")}");
+        AskChoice("빈 칸이 없습니다 — 덮어쓸 기록을 고르세요", rows.ToArray(), k =>
+        {
+            try
+            {
+                string path = got.IsBattle ? BattleSlotPath(false, k) : SavePath;
+                var save = SaveFile.Load(path);
+                if (got.IsBattle) save.WriteBattle(got.File.ReadBattle()!); else save.WriteSlot(k, got.File.ReadSlot(0)!);
+                save.Save(path);
+                _hasSaves = null;
+                _continueDirty = true;
+                Toast($"받았습니다 — {(got.IsBattle ? "전황" : "기록")} {k + 1}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Toast($"받지 못했습니다 — {e.Message}"); }
         });
     }
 
