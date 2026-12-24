@@ -442,6 +442,9 @@ internal sealed partial class GameWindow
             if (_tables != null && c < GameTables.HeroCount)
                 foreach (int item in _tables.Heroes[c].Bag.Where(b => b != 255).Select(b => (int)b))
                     if (onMap.Bag.Count < 8 && onMap.Bag.All(b => b.Item != item)) onMap.Bag.Add((item, false));
+            // 10 ~ 12장의 소피아 · 래터 · 샌 · 미아스튜터는 원작이 지도 → 동료 표 복사(sub_11506) 뒤에 넣어 마법이 동료 표(+8) 것이다.
+            // 장면 유닛 표에는 빠진 것이 있다(모션패치5 소피아의 속도술). 다른 사람은 복사가 뒤라 지도의 것이 맞다
+            if (_tables != null && (c is 11 or 6 or 14 or 17)) onMap.Spells |= _tables.Heroes[c].Spells;
             camp.Party.Add(HeroRecord.From(onMap));
             return;
         }

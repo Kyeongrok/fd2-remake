@@ -3025,6 +3025,11 @@ internal sealed partial class GameWindow
         int defenderSide = 0;   // 맞는 쪽이 선 쪽(오른쪽 1) — 피해 숫자를 그 위에
         // 맞는 컷의 번쩍임 — 원작(sub_2FF01)은 바탕 색만 6틱 바꾼다. 사람 위에 덮거나 깜빡이면 아군 · 적이 깜빡여 보인다
         if (_sfxFlash > 0) FillRect(bx, by, bw, bh, SpellFlashColor());
+        // 두 캐릭터 정보 창(원작) — 오른쪽에 선 사람은 위 오른쪽, 왼쪽 사람은 아래 왼쪽.
+        // 원작(sub_2FACD)은 배경 버퍼에 그려 두고 컷마다 그 위에 사람 · 효과를 그린다 — 사람 뒤에 있어야 말 탄 기사의 머리 · 창이 안 가린다(버그 리포트 #29)
+        int aSide = _strikeMotion != null ? SideOf(_strikeMotion) : a.Side == Side.Player ? 1 : 0;
+        DrawStrikePanel(a, aSide, bx, by, s);
+        if (a != d) DrawStrikePanel(d, 1 - aSide, bx, by, s, ShownHp(d));
         DrawSpellFx(bx, by, s, clip, back: true);
         if (showDefender)
         {
@@ -3081,11 +3086,6 @@ internal sealed partial class GameWindow
         }
 
         DrawSpellFx(bx, by, s, clip, back: false);
-
-        // 두 캐릭터 정보 창(원작) — 오른쪽에 선 사람은 위 오른쪽, 왼쪽 사람은 아래 왼쪽
-        int aSide = _strikeMotion != null ? SideOf(_strikeMotion) : a.Side == Side.Player ? 1 : 0;
-        DrawStrikePanel(a, aSide, bx, by, s);
-        if (a != d) DrawStrikePanel(d, 1 - aSide, bx, by, s, ShownHp(d));
         if (hit)
         {
             int shown = ShownDamage;

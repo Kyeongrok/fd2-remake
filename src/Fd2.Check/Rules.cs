@@ -23,6 +23,24 @@ internal static class Rules
         Same("유니 MP · 화염술 비트", (party[1].MaxMp, (int)(party[1].Spells & 1)), (8, 1));
         Same("아래스 자창 사거리 1~2 · 이동 7", (party[2].RangeMin, party[2].RangeMax, party[2].Move), (1, 2, 7));
 
+        // 레벨업으로 배우기(버그 리포트 #30) — 전직 꼴까지, 레벨마다 세이브 칸을 오가며 끝 레벨까지 올려 배움 표의 마법을 다 갖나
+        Console.WriteLine("\n[레벨에 배우는 마법 — 동료 꼴 모두]");
+        var school = new Battle(scene, t, seed: 30);   // 따로 — 아래 점검들의 난수 차례를 안 흔든다
+        for (int f = 0; f < GameTables.Forms; f++)
+        {
+            if (t.Growths[f].SpellList >= t.SpellLearn.Count) continue;
+            var pupil = new Unit { Icon = f, Form = f, Id = f, Side = Side.Player };
+            school.Setup(pupil);
+            (pupil.Level, pupil.Spells) = (1, 0);
+            for (int guard = 0; guard < 200 && pupil.Level < Battle.MaxLevel(pupil); guard++)
+            {
+                school.GainExp(pupil, school.LevelUpExp);
+                HeroRecord.Apply(HeroRecord.From(pupil), pupil);
+            }
+            var want = t.SpellLearn[t.Growths[f].SpellList].Where(p => p.Level > 1 && p.Level <= pupil.Level && p.Spell < Battle.SpellCount).Select(p => p.Spell).Distinct().Order();
+            Seq($"{f} {CharacterNames.Of(f)}", school.KnownSpells(pupil), want);
+        }
+
         // HP · MP 상한 99999(버그 리포트 #13) — 65536 이상도 세이브 칸을 오가고, 표식 없는 원작 칸의 +42~+45 찌꺼기는 안 읽는다
         Console.WriteLine("\n[HP · MP 상한 99999 — 세이브 칸 +42~+46]");
         {
