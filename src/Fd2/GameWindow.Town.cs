@@ -567,7 +567,7 @@ internal sealed partial class GameWindow
         foreach (int k in slots)
         {
             int slot = k, item = bag[k].Item;
-            _menuIcons[_menu.Count] = ItemIcon(item);
+            _menuIcons[_menu.Count] = ItemIcon(item, bag[k].Equipped);
             _menuGlyphs[_menu.Count] = 181 + item;
             _menu.Add(($"{t.SellPrice(item)}원	{(bag[k].Equipped ? "(장비) " : "")}{ItemEffect(item)}", () => AskSell(item, t.SellPrice(item), () => OpenSellItem(shop, page, member, cat), _ =>
             {
@@ -644,7 +644,7 @@ internal sealed partial class GameWindow
         for (int k = 0; k < bag.Count; k++)
         {
             int slot = k;
-            _menuIcons[_menu.Count] = ItemIcon(bag[k].Item);
+            _menuIcons[_menu.Count] = ItemIcon(bag[k].Item, bag[k].Equipped);
             _menuGlyphs[_menu.Count] = 181 + bag[k].Item;
             bool gear = _tables!.Items[bag[k].Item].Kind < 32;
             bool usable = _town?.UsableHere(bag[k].Item) == true;
@@ -686,7 +686,7 @@ internal sealed partial class GameWindow
         _menuFace = FaceOfRecord(c.Party[member]);
         _menuWho = MemberOf(c.Party[member]);
         _menuGlyphs[0] = 181 + item;
-        _menuIcons[0] = ItemIcon(item);
+        _menuIcons[0] = ItemIcon(item, on);
         _menu.Add(("어떻게 할까요 — ", () => { }, default));
         _menu.Add((on ? "벗는다" : "장비한다", () =>
         {

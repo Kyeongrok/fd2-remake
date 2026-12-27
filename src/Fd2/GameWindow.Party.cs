@@ -299,7 +299,7 @@ internal sealed partial class GameWindow
             Text.Image Gear(bool armor)
             {
                 int id = u.Bag.Where(b => b.Equipped && b.Item >= 128 == armor).Select(b => b.Item).DefaultIfEmpty(-1).First();
-                var icon = IconImage(id >= 0 ? ItemIcon(id) : armor ? 10 : 0, lineH - 4) ?? Line(armor ? "옷 " : "무기 ");
+                var icon = IconImage(id >= 0 ? ItemIcon(id, true) : armor ? 10 : 0, lineH - 4) ?? Line(armor ? "옷 " : "무기 ");
                 if (id < 0) return HJoin(icon, Line("-"));
                 int v = _tables == null || id >= _tables.Items.Count ? 0 : armor ? _tables.Items[id].Def : _tables.Items[id].Atk;
                 return HJoin(icon, Line(GameNames.Item(id)), v != 0 ? Line($"  {v:+0;-0}", 0xFFFFE070) : null);

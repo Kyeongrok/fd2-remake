@@ -862,7 +862,8 @@ internal sealed partial class GameWindow
                 CloseTouchMenu();
                 break;
             case BattleState.Menu when _stage == MenuStage.Mobile && _mobilePage > 0:   // 모바일 메뉴의 아래 쪽 — 맨 위로(에디트의 사람 쪽은 에디트로)
-                OpenTouchMenu(0, _mobilePage == 4 ? 3 : 0);
+                if (_mobilePage is >= SetPlay and <= SetControl) OpenTouchMenu(_mobilePage - SetPlay, 2);   // 설정의 묶음은 묶음 고르기로
+                else OpenTouchMenu(0, _mobilePage == 4 ? 3 : 0);
                 break;
             case BattleState.Menu when _stage == MenuStage.Mobile:
                 CloseTouchMenu();
@@ -2954,8 +2955,12 @@ internal sealed partial class GameWindow
     /// <summary>메뉴 줄 앞 물건 그림 — 원작 단추 묶음의 칼(0) · 갑옷(10) · 주머니(2), 아이템 창과 같다.</summary>
     private readonly Dictionary<int, int> _menuIcons = new();
 
-    private int ItemIcon(int id)
+    /// <summary>그림 번호에 더하면 빨간 바탕 — 장비 중인 것(원작 아이템 창처럼).</summary>
+    private const int RedIcon = 1000;
+
+    private int ItemIcon(int id, bool worn = false)
     {
+        if (worn) return ItemIcon(id) + RedIcon;
         if (_tables == null || id >= _tables.Items.Count) return 2;
         var it = _tables.Items[id];
         return ItemInfo.IconOf(id, it.Kind, it.Atk);
@@ -3006,7 +3011,7 @@ internal sealed partial class GameWindow
             catch (Exception e) when (e is IOException or IndexOutOfRangeException or ArgumentOutOfRangeException) { _buttons = null; }
         }
         if (_buttons is not { Count: > 3 * 10 + 2 } bank) return _iconImages[(icon, h)] = null;
-        var (src, w, sh) = icon == BagIcon ? BagArt() : bank.Frame(icon, red: false, 0);
+        var (src, w, sh) = icon == BagIcon ? BagArt() : bank.Frame(icon % RedIcon, red: icon >= RedIcon, 0);
         int s = Math.Max(1, (h + sh / 2) / Math.Max(1, sh)), gap = Math.Max(4, h / 4), W = w * s + gap;   // 줄 높이에 맞게 반올림
         var px = new uint[W * sh * s];
         for (int y = 0; y < sh * s; y++)

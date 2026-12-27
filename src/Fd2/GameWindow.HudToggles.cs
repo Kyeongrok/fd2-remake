@@ -396,7 +396,11 @@ internal sealed partial class GameWindow
     private static readonly Dictionary<string, (string Name, string Sub)> MobileRows = new()
     {
         ["화면 표시"] = ("화면 표시", "칸 정보 · 상대 정보 · 보물상자 · 승패 조건"),
-        ["설정"] = ("설정", "속도 · 회전 고정 · 소리 · 조작"),
+        ["설정"] = ("설정", "게임 진행 · 속도 · 화면 · 조작"),
+        ["게임 진행"] = ("게임 진행", "공통 가방 · NPC 아군 · 난이도 · 레벨 제한"),
+        ["속도 · 연출"] = ("속도 · 연출", "전투 · 마법 · 이동 속도 · 적 공격 장면"),
+        ["화면"] = ("화면", "확대 · 남은 아군 · 미니맵 · 회전 고정 · 고해상도"),
+        ["조작 · 소리 · 기타"] = ("조작 · 소리 · 기타", "소리 크기 · ESC 자리 · 단축키 · 조작법"),
         ["시스템 메뉴"] = ("시스템 메뉴", "턴 끝 · 행군 · 전황 기록"),
         ["에디트 — 돈 · 경험치 · 아이템"] = ("에디트", "돈 · 경험치 · 아이템"),
         ["세이브 연동(구글 · 개발중)"] = ("세이브 연동(개발중)", "구글 계정에 기록 올리고 받기"),
@@ -405,7 +409,7 @@ internal sealed partial class GameWindow
     };
 
     /// <summary>
-    /// 폰 세로 모바일 메뉴 — 엄지가 닿는 아래 시트(사용자 요청, 시안). 위에 제목 · 지금 상황, 줄마다 이름과 값(켬 · 끔은 스위치), 맨 아래 금색 닫기.
+    /// 폰 세로 모바일 메뉴 — 화면 전체(처음엔 아래 시트였다, 사용자 요청). 위에 제목 · 지금 상황, 줄마다 이름과 값(켬 · 끔은 스위치), 맨 아래 금색 닫기.
     /// 맨 끝 줄이 늘 닫기다(<see cref="OpenTouchMenu"/>). 줄이 넘치면 끌어 넘기고, 닫기는 시트 아래에 고정.
     /// </summary>
     private void DrawMobileSheet()
@@ -413,9 +417,10 @@ internal sealed partial class GameWindow
         double ui = _clientW / 390.0;
         int U(double v) => (int)Math.Round(v * ui);
         int large = U(20), body = U(16), small = U(12), m = U(20);
-        FillRect(0, 0, _clientW, _clientH, 0xA0060916);
+        int y = VersionLabelBottom;
+        FillRect(0, 0, _clientW, _clientH, 0xFF141A33);
         int headH = U(68), rowH = U(60), footH = U(84), last = _menu.Count - 1;
-        int fit = Math.Max(1, (_clientH - U(48) - headH - footH) / rowH), shown = Math.Min(fit, last);
+        int fit = Math.Max(1, (_clientH - y - headH - footH) / rowH), shown = Math.Min(fit, last);
         (_menuRowH, _menuFit) = (rowH, last > fit ? fit + 1 : _menu.Count);   // 끌기는 닫기 줄을 뺀 줄 수로 재므로 닫기 몫 하나를 더한다
         var sig = (_stage, _menu.Count, _menu[0].Label);
         if (sig != _menuSig) (_menuSig, _menuScroll, _menuScrolledByDrag) = (sig, 0, false);
@@ -429,16 +434,17 @@ internal sealed partial class GameWindow
             }
             _menuScroll = Math.Clamp(_menuScroll, 0, last - fit);
         }
-        int h = headH + shown * rowH + footH, y = _clientH - h;
+        int h = _clientH - y;
         _menuBox = (0, y + headH, _clientW, shown * rowH);
         FillRect(0, y, _clientW, h, 0xFF1C2850);
         FillRect(0, y, _clientW, Math.Max(2, U(2)), 0xFFC8A040);
 
-        string title = _mobilePage switch { 0 => "메뉴", 1 => "화면 표시", 2 => "설정", 5 => "타이틀로 갈까요?", _ => "에디트" };
+        string title = _mobilePage switch { 0 => "메뉴", 1 => "화면 표시", 2 => "설정", 5 => "타이틀로 갈까요?", >= SetPlay and <= SetControl => SettingGroups[_mobilePage - SetPlay].Name, _ => "에디트" };
         string now = _touchFromTown ? "마을" : $"{ChapterName(_scene.Index)} · {Turn}턴 · 아군 차례";
+        if (_mobilePage is >= SetPlay and <= SetControl) now = "설정 · " + now;
         var head = Text.Render(title, large, 0xFFEEF0FF);
         var state = Text.Render(now, small, 0xFFC4CAE6, bold: false);
-        var gold = Text.Render($"{_battle.Gold:N0}원", body, 0xFFE8C870);
+        var gold = Text.Render($"소지금 {_battle.Gold:N0}원", body, 0xFFE8C870);
         DrawText(head, m, y + U(12));
         DrawText(state, m, y + U(12) + head.H);
         DrawText(gold, _clientW - m - gold.W, y + (headH - gold.H) / 2);
@@ -458,7 +464,7 @@ internal sealed partial class GameWindow
                 var img = MenuRow(label, i, body);
                 DrawText(img, m, rect.Y + (rowH - img.H) / 2);
             }
-            else if (MobileRows.TryGetValue(label, out var r) && _mobilePage == 0)
+            else if (MobileRows.TryGetValue(label, out var r) && _mobilePage is 0 or 2)
             {
                 var name = Text.Render(r.Name, body, 0xFFEEF0FF);
                 var note = Text.Render(r.Sub, small, 0xFFC4CAE6, bold: false);
@@ -519,8 +525,13 @@ internal sealed partial class GameWindow
         _menu[last] = (_menu[last].Label, _menu[last].Do, close);
     }
 
-    /// <summary>모바일 메뉴의 쪽 — 0 맨 위(최대 넷), 1 화면 표시(켜고 끄기), 2 설정(소리 · 단축키), 3 에디트(돈 · 사람 고르기), 4 에디트 — 고른 사람 경험치.</summary>
+    /// <summary>모바일 메뉴의 쪽 — 0 맨 위(최대 넷), 1 화면 표시(켜고 끄기), 2 설정(소리 · 단축키), 3 에디트(돈 · 사람 고르기), 4 에디트 — 고른 사람 경험치, 7 ~ 10 설정의 네 묶음.</summary>
     private int _mobilePage;
+
+    private const int SetPlay = 7, SetSpeed = 8, SetView = 9, SetControl = 10;
+
+    /// <summary>설정의 네 묶음(쪽 차례대로).</summary>
+    private static readonly (string Name, int Page)[] SettingGroups = [("게임 진행", SetPlay), ("속도 · 연출", SetSpeed), ("화면", SetView), ("조작 · 소리 · 기타", SetControl)];
 
     /// <summary>폰 설정의 고해상도 줄 이름.</summary>
     private const string HiResRow = "고해상도(4배, 폰에서 차례로 만듦 · 느림)";
@@ -554,150 +565,159 @@ internal sealed partial class GameWindow
                 Toggle("조작법", _settings.TouchHelp, () => _settings.TouchHelp = !_settings.TouchHelp);
                 break;
             case 2:
-                _menu.Add(($"고를 때 확대  [{(_settings.TouchFocusZoom ? "켬" : "끔")}]", () =>
+                // 스무 줄이 넘어 네 묶음으로(사용자 요청) — 묶음을 누르면 그 쪽만
+                foreach (var (name, at) in SettingGroups)
+                    _menu.Add((name, () => OpenTouchMenu(0, at), default));
+                _menu.Add(("돌아가기", () => OpenTouchMenu(1, 0), default));
+                break;
+            case SetPlay or SetSpeed or SetView or SetControl:
+                // 줄마다 묶음을 달아 두고 지금 쪽 것만 넣는다
+                void Row(int group, (string, Action, (int, int, int, int)) row) { if (group == page) _menu.Add(row); }
+                Row(SetView, ($"고를 때 확대  [{(_settings.TouchFocusZoom ? "켬" : "끔")}]", () =>
                 {
                     _settings.TouchFocusZoom = !_settings.TouchFocusZoom;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"공통 가방  [{(_settings.SharedBag ? "켬" : "끔")}]", () =>
+                Row(SetPlay, ($"공통 가방  [{(_settings.SharedBag ? "켬" : "끔")}]", () =>
                 {
                     ToggleSharedBag();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"NPC 아군 내가 움직이기  [{(_settings.ControlAllies ? "켬" : "끔")}]", () =>
+                Row(SetPlay, ($"NPC 아군 내가 움직이기  [{(_settings.ControlAllies ? "켬" : "끔")}]", () =>
                 {
                     _settings.ControlAllies = !_settings.ControlAllies;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"남은 아군 표시  [{ReadySpotNames[Math.Clamp(_settings.ReadySpot, 0, 4)]}]", () =>
+                Row(SetView, ($"남은 아군 표시  [{ReadySpotNames[Math.Clamp(_settings.ReadySpot, 0, 4)]}]", () =>
                 {
                     _settings.ReadySpot = (_settings.ReadySpot + 1) % ReadySpotNames.Length;   // 누를 때마다 다음 자리
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"미니맵 보물상자  [{(_settings.MiniChests ? "켬" : "끔")}]", () =>
+                Row(SetView, ($"미니맵 보물상자  [{(_settings.MiniChests ? "켬" : "끔")}]", () =>
                 {
                     _settings.MiniChests = !_settings.MiniChests;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"마법 피해 · 회복 %  [{(_settings.SpellDamagePct ? "켬" : "끔")}]", () =>
+                Row(SetView, ($"마법 피해 · 회복 %  [{(_settings.SpellDamagePct ? "켬" : "끔")}]", () =>
                 {
                     _settings.SpellDamagePct = !_settings.SpellDamagePct;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"필살기 모션  [{(_settings.SplitSkillMotion ? "몸짓 · 이펙트 따로" : "원작 그대로")}]", () =>
+                Row(SetSpeed, ($"필살기 모션  [{(_settings.SplitSkillMotion ? "몸짓 · 이펙트 따로" : "원작 그대로")}]", () =>
                 {
                     _settings.SplitSkillMotion = !_settings.SplitSkillMotion;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"지도 아래 남은 아군  [{(_settings.ReadyBelowMap ? "켬" : "끔")}]", () =>
+                Row(SetView, ($"지도 아래 남은 아군  [{(_settings.ReadyBelowMap ? "켬" : "끔")}]", () =>
                 {
                     _settings.ReadyBelowMap = !_settings.ReadyBelowMap;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"적 공격 장면  [{(_settings.SkipEnemyFights ? "건너뛰기" : "보기")}]", () =>
+                Row(SetSpeed, ($"적 공격 장면  [{(_settings.SkipEnemyFights ? "건너뛰기" : "보기")}]", () =>
                 {
                     _settings.SkipEnemyFights = !_settings.SkipEnemyFights;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"아군 법사 이동 후 마법  [{(_settings.MoveThenCast ? "켬" : "끔")}]", () =>
+                Row(SetPlay, ($"아군 법사 이동 후 마법  [{(_settings.MoveThenCast ? "켬" : "끔")}]", () =>
                 {
                     _settings.MoveThenCast = !_settings.MoveThenCast;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"ESC 단추 자리  [{EscSpotName(_settings.EscSpot)}]", () =>
+                Row(SetControl, ($"ESC 단추 자리  [{EscSpotName(_settings.EscSpot)}]", () =>
                 {
                     _settings.EscSpot = (_settings.EscSpot + 1) % 4;   // 누를 때마다 다음 자리
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"난이도  [{EnemyStatName(_settings.EnemyStat)}]", () =>
+                Row(SetPlay, ($"난이도  [{EnemyStatName(_settings.EnemyStat)}]", () =>
                 {
                     int at = Array.IndexOf(EnemyStats, _settings.EnemyStat);
                     _settings.EnemyStat = EnemyStats[(at + 1) % EnemyStats.Length];   // 다음 전투부터
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"레벨 제한  [{_settings.LevelCap}]", () =>
+                Row(SetPlay, ($"레벨 제한  [{_settings.LevelCap}]", () =>
                 {
                     NextLevelCap();
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"전투 모션 속도  [{SpellSpeedName(_settings.StrikeSpeed)}]", () =>
+                Row(SetSpeed, ($"전투 모션 속도  [{SpellSpeedName(_settings.StrikeSpeed)}]", () =>
                 {
                     int at = Array.IndexOf(SpellSpeeds, _settings.StrikeSpeed);
                     _settings.StrikeSpeed = SpellSpeeds[(at + 1) % SpellSpeeds.Length];
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"마법 속도  [{SpellSpeedName(_settings.SpellSpeed)}]", () =>
+                Row(SetSpeed, ($"마법 속도  [{SpellSpeedName(_settings.SpellSpeed)}]", () =>
                 {
                     int at = Array.IndexOf(SpellSpeeds, _settings.SpellSpeed);
                     _settings.SpellSpeed = SpellSpeeds[(at + 1) % SpellSpeeds.Length];   // 누를 때마다 다음 배율
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"알림 글 속도  [{SpellSpeedName(_settings.NoticeSpeed)}]", () =>
+                Row(SetSpeed, ($"알림 글 속도  [{SpellSpeedName(_settings.NoticeSpeed)}]", () =>
                 {
                     int at = Array.IndexOf(EnemySpeeds, _settings.NoticeSpeed);
                     _settings.NoticeSpeed = EnemySpeeds[(at + 1) % EnemySpeeds.Length];
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"아군 이동 속도  [{SpellSpeedName(_settings.AllySpeed)}]", () =>
+                Row(SetSpeed, ($"아군 이동 속도  [{SpellSpeedName(_settings.AllySpeed)}]", () =>
                 {
                     int at = Array.IndexOf(EnemySpeeds, _settings.AllySpeed);
                     _settings.AllySpeed = EnemySpeeds[(at + 1) % EnemySpeeds.Length];
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(($"적 이동 속도  [{SpellSpeedName(_settings.EnemySpeed)}]", () =>
+                Row(SetSpeed, ($"적 이동 속도  [{SpellSpeedName(_settings.EnemySpeed)}]", () =>
                 {
                     int at = Array.IndexOf(EnemySpeeds, _settings.EnemySpeed);
                     _settings.EnemySpeed = EnemySpeeds[(at + 1) % EnemySpeeds.Length];
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
                 if (OperatingSystem.IsAndroid())
-                    _menu.Add(($"화면 회전 고정  [{ScreenLockNames[Math.Clamp(_settings.ScreenLock, 0, 2)]}]", () =>
+                    Row(SetView, ($"화면 회전 고정  [{ScreenLockNames[Math.Clamp(_settings.ScreenLock, 0, 2)]}]", () =>
                     {
                         _settings.ScreenLock = (_settings.ScreenLock + 1) % ScreenLockNames.Length;
                         _settings.Save();
                         ApplyScreenLock();
-                        OpenTouchMenu(_menuIndex, 2);
+                        OpenTouchMenu(_menuIndex, page);
                     }, default));
                 if (OperatingSystem.IsAndroid())
                 {
                     string hi = $"{HiResRow}  [{(_settings.HiResPhone ? "켬" : "끔")}]";
                     HiResInfo(ref hi);
-                    _menu.Add((hi, () => { HiResToggle(); OpenTouchMenu(_menuIndex, 2); }, default));
+                    Row(SetView, (hi, () => { HiResToggle(); OpenTouchMenu(_menuIndex, page); }, default));
                 }
                 if (_settings.HudSpots.Count > 0)
-                    _menu.Add(("단추 자리 처음대로(3초 눌러 옮긴 것)", () =>
+                    Row(SetControl, ("단추 자리 처음대로(3초 눌러 옮긴 것)", () =>
                     {
                         _settings.HudSpots.Clear();
                         _settings.Save();
-                        OpenTouchMenu(_menuIndex, 2);
+                        OpenTouchMenu(_menuIndex, page);
                     }, default));
-                _menu.Add(("조작법 보기", () => { Close(); OpenTutorial(); }, default));
-                _menu.Add(($"익명 플레이 통계 보내기  [{(_settings.SendStats ? "켬" : "끔")}]", () =>
+                Row(SetControl, ("조작법 보기", () => { Close(); OpenTutorial(); }, default));
+                Row(SetControl, ($"익명 플레이 통계 보내기  [{(_settings.SendStats ? "켬" : "끔")}]", () =>
                 {
                     _settings.SendStats = !_settings.SendStats;
                     if (!_settings.SendStats) _play = null;
                     _settings.Save();
-                    OpenTouchMenu(_menuIndex, 2);
+                    OpenTouchMenu(_menuIndex, page);
                 }, default));
-                _menu.Add(("소리 크기", () => { Close(); OpenVolume(); }, default));
-                _menu.Add(("단축키 · 패드 설정", () => { Close(); _keysOpen = true; _keysRow = 0; _keysCapture = -1; }, default));
+                Row(SetControl, ("소리 크기", () => { Close(); OpenVolume(); }, default));
+                Row(SetControl, ("단축키 · 패드 설정", () => { Close(); _keysOpen = true; _keysRow = 0; _keysCapture = -1; }, default));
+                _menu.Add(("돌아가기", () => OpenTouchMenu(page - SetPlay, 2), default));
                 break;
             case 3:
                 // 에디트(사용자 요청) — 돈 올리기, 우리 편마다 경험치. 경험치는 원작 경험 함수(GainExp)로 넣어 100 이 넘으면 바로 레벨이 오른다
