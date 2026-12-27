@@ -629,9 +629,13 @@ internal sealed partial class GameWindow
     private void OpenGiveItem(int page, int member)
     {
         if (_campaign is not { } c) return;
+        SweepRecords();   // 방금 벗은 것도 공통 가방으로 — 아래 「장비할 수 있는 물건」에 나온다
         var r = c.Party[member];
         var bag = Town.Bag(r);
-        if (bag.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner(" 건넬 물건이 없습니다", () => OpenGiveFrom(page), HeroRecord.Id(r) + 1); return; }
+        // 공통 가방에서 이 사람이 입을 수 있는 무기 · 옷 — 무기 먼저, 센 것부터(사용자 요청)
+        var wear = _town is not { } t || _tables is not { } tb ? [] : PoolRows().Where(p => tb.Items[p.Item].Kind < 32 && t.CanTake(r, p.Item))
+            .OrderBy(p => p.Item >= 128).ThenByDescending(p => p.Item < 128 ? tb.Items[p.Item].Atk : tb.Items[p.Item].Def).ToList();
+        if (bag.Count == 0 && wear.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner(" 건넬 물건이 없습니다", () => OpenGiveFrom(page), HeroRecord.Id(r) + 1); return; }
         BeginTownMenu(() => OpenGiveFrom(page));
         _menuFace = FaceOfRecord(r);
         _menuWho = MemberOf(r);
@@ -649,6 +653,22 @@ internal sealed partial class GameWindow
                 if (gear) OpenGearChoice(page, member, slot);
                 else if (usable) OpenUseChoice(page, member, slot);   // 역량약수 같은 것 — 쓰기 · 건네주기(w-187)
                 else OpenGiveTo(page, member, slot, 0);
+            }, default));
+        }
+        if (wear.Count > 0) _menu.Add(($"장비할 수 있는 물건 {wear.Count}가지", () => { }, default));
+        foreach (var (item, count) in wear)
+        {
+            _menuIcons[_menu.Count] = ItemIcon(item);
+            _menuGlyphs[_menu.Count] = 181 + item;
+            // 지금 장비와의 차이 — 누르면 바로 입고, 벗은 것은 공통 가방으로 가서 이 목록에 나온다
+            _menu.Add(($"{(count > 1 ? $"{count}개" : " ")}	{GearDiff(r, item)}", () =>
+            {
+                if (_town is not { } town || !Pool.Contains(item)) return;
+                var res = town.Put(member, item, true);
+                if (res == TownResult.Ok) Pool.Remove(item);
+                PlaySfx(Sound.UiBank, res == TownResult.Ok ? 5 : 7);
+                if (res == TownResult.Ok) OpenGiveItem(page, member);
+                else TownBanner(res == TownResult.BagFull ? " 가방이 가득 찼습니다" : " 장비할 수 없습니다", () => OpenGiveItem(page, member), HeroRecord.Id(r) + 1);
             }, default));
         }
         _menu.Add(("돌아가기", () => OpenGiveFrom(page), default));
