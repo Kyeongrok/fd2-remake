@@ -404,10 +404,10 @@ internal sealed partial class GameWindow
         int atk = a.Atk, hit = a.Hit, def = a.Def, eva = a.Evade;
         foreach (int o in now) { var b = items[o]; atk -= b.Atk; hit -= b.Hit; def -= b.Def; eva -= b.Evade; }
         var parts = new List<string>();
-        if (atk != 0) parts.Add($"공격{atk:+0;-0}");
-        if (hit != 0) parts.Add($"명중{hit:+0;-0}");
-        if (def != 0) parts.Add($"방어{def:+0;-0}");
-        if (eva != 0) parts.Add($"회피{eva:+0;-0}");
+        if (atk != 0) parts.Add($"공격 {atk:▲0;▼0}");
+        if (hit != 0) parts.Add($"명중 {hit:▲0;▼0}");
+        if (def != 0) parts.Add($"방어 {def:▲0;▼0}");
+        if (eva != 0) parts.Add($"회피 {eva:▲0;▼0}");
         string head = now.Count == 0 ? "장비 없음 → " : "";
         return parts.Count == 0 ? "지금과 같음" : head + string.Join(" ", parts);
     }

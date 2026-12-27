@@ -418,9 +418,13 @@ internal sealed partial class GameWindow
         // 카드들
         // 한 줄 카드(w-132) — 「2장 로터촌  전황 1 · 3턴 … 11-02 17:58」, 두 줄이던 자리만큼 글을 키운다
         int mainFs = fs * 3 / 2, subFs = Math.Max(12, mainFs * 4 / 5);
-        int cardH = Text.Render("가", mainFs, 0xFFFFFFFF).H + pad * 2;
+        // 왼쪽에 마을 · 전장 그림(w-204) — 세로 화면은 그만큼 좁아져 장 제목 밑에 턴 · 동료 수와 날짜를 둔다
+        bool two = _clientW < _clientH;
+        int mainH = Text.Render("가", mainFs, 0xFFFFFFFF).H, subH = two ? Text.Render("가", subFs, 0xFFFFFFFF).H : 0;
+        int cardH = mainH + subH + pad * 2, thumbH = cardH - 6, thumbW = LoadThumbW(thumbH);
+        _loadThumbMade = false;
         int listTop = y, listBottom = by - gap;
-        int arrowH = Math.Max(fs, cardH / 2);
+        int arrowH = Math.Max(fs, (mainH + pad * 2) / 2);
         int fit = Math.Max(1, (listBottom - listTop + gap) / (cardH + gap));
         if (n > fit) fit = Math.Max(1, (listBottom - listTop - 2 * (arrowH + gap) + gap) / (cardH + gap));   // ▲ ▼ 띠 자리
         _loadPage = fit;
@@ -452,8 +456,11 @@ internal sealed partial class GameWindow
             FillRect(cx, cy, cw, cardH, sel ? FdBlueLit : FdBlue);
             Frame(cx, cy, cw, cardH, sel ? FdYellow : FdEdge);
             FillRect(cx + 3, cy + 3, Math.Max(4, pad / 2), cardH - 6, kind);
-            int tx = cx + Math.Max(4, pad / 2) + pad;
-            int lineH = cardH - pad * 2;   // 한 줄 높이 — 글은 이 안에서 가운데
+            int px = cx + 3 + Math.Max(4, pad / 2);
+            FillRect(px, cy + 3, thumbW, thumbH, FdShade);
+            if (i < _continueList.Count && LoadThumb(_continueList[i].Campaign, thumbH) is { } thumb) DrawText(thumb, px, cy + 3);
+            int tx = px + thumbW + pad, right = cx + cw - pad;
+            int lineH = mainH;   // 한 줄 높이 — 글은 이 안에서 가운데
             var nameImg = Text.Render(name, Math.Max(12, mainFs * 3 / 4), sel ? 0xFFFFE070 : 0xFFFFFFFF);   // 「2장 앞」은 작게, 장 제목이 크게(w-146)
             DrawText(nameImg, tx, cy + pad + (lineH - nameImg.H) / 2);
             // 장 제목(원작 글 550 + 장면 — 「사라촌가는길」 …, 사용자 요청 w-117) — 원작 글꼴로 장 번호 옆에
@@ -461,14 +468,16 @@ internal sealed partial class GameWindow
             if (i < _continueList.Count && (_continueList[i].Campaign.Battle?.Scene ?? _continueList[i].Campaign.NextScene) is int sc and >= 0 and < 30
                 && NameImage(550 + sc, MenuNameScale(mainFs), sel ? 0xFFFFE070 : 0xFFE8E0C0) is { } title)
             {
+                for (int g = MenuNameScale(mainFs) - 1; g >= 1 && lx + title.W > right; g--) title = NameImage(550 + sc, g, sel ? 0xFFFFE070 : 0xFFE8E0C0) ?? title;
                 DrawText(title, lx, cy + pad + (lineH - title.H) / 2);
                 lx += title.W + pad;
             }
-            int right = cx + cw - pad;
+            int dy = cy + pad;
+            if (two) (lx, dy, lineH) = (tx, cy + pad + mainH, subH);
             if (when.Length > 0)
             {
                 var whenImg = Text.Render(when, Math.Max(11, mainFs * 3 / 5), FdEdgeLit, bold: false);   // 날짜 · 시간은 작게(w-145)
-                DrawText(whenImg, right - whenImg.W, cy + pad + (lineH - whenImg.H) / 2);
+                DrawText(whenImg, right - whenImg.W, dy + (lineH - whenImg.H) / 2);
                 right -= whenImg.W + pad;
             }
             if (detail.Length > 0 && right - lx > 0)
@@ -476,7 +485,7 @@ internal sealed partial class GameWindow
                 var d = Text.Render(detail, subFs, 0xFFFFFFFF, bold: false);
                 int room = right - lx;
                 if (d.W > room) d = Text.Render(detail, Math.Max(10, subFs * room / Math.Max(1, d.W)), 0xFFFFFFFF, bold: false);
-                DrawText(d, lx, cy + pad + (lineH - d.H) / 2);
+                DrawText(d, lx, dy + (lineH - d.H) / 2);
             }
             _titleRects[i] = (cx, cy, cw, cardH);
             cy += cardH + gap;

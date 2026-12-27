@@ -389,14 +389,13 @@ internal sealed partial class GameWindow
                 return true;
             case 2:
                 _bs = BattleState.Over;
-                int turns = Turn;
                 _victoryRunning = true;
                 RunVictory(() =>   // 승리 뒤 함수(대사 · 합류) 뒤 동료 표를 고친다
                 {
                     _victoryRunning = false;
                     OnOutcome(2);
                     _bs = BattleState.Over;
-                    _banner = $"승리! ({turns}턴) — 누르면 메뉴";
+                    _banner = "승리";   // 이것만(사용자 요청) — 누르면 메뉴가 뜬다
                     _bannerName = -1;
                 });
                 return true;
@@ -2921,10 +2920,16 @@ internal sealed partial class GameWindow
         }).ToList();
     }
 
-    /// <summary>효과 글 — ▲(오름)는 초록, ▼(내림)는 빨강으로, 나머지는 plain. 화살표가 없으면 통째로 color.</summary>
-    private static Text.Image EffectText(string s, int size, uint color, uint plain) =>
-        s.IndexOfAny(['▲', '▼']) < 0 ? Text.Render(s, size, color)
-            : HJoin(s.Split(' ').Select((w, k) => Text.Render(k == 0 ? w : " " + w, size, w.StartsWith('▲') ? BetterColor : w.StartsWith('▼') ? 0xFFFF8080 : plain)).ToArray());
+    /// <summary>효과 글 — ▲(오름) · 「140→148」처럼 오르는 값은 초록, ▼(내림) · 「158→150」은 빨강으로(w-205), 나머지는 plain. 화살표가 없으면 통째로 color.</summary>
+    private static Text.Image EffectText(string s, int size, uint color, uint plain)
+    {
+        if (s.IndexOfAny(['▲', '▼', '→']) < 0) return Text.Render(s, size, color);
+        return HJoin(s.Split(' ').Select((w, k) => Text.Render(k == 0 ? w : " " + w, size, Turn(w) switch { > 0 => BetterColor, < 0 => 0xFFFF8080, _ => plain })).ToArray());
+
+        static int Turn(string w) =>
+            w.StartsWith('▲') ? 1 : w.StartsWith('▼') ? -1
+            : w.Split('→') is [var a, var b] && int.TryParse(a, out int was) && int.TryParse(b, out int now) ? now.CompareTo(was) : 0;
+    }
 
     /// <summary>메뉴 줄 글이 쓸 수 있는 폭 — 화면 폭에서 ▶ 자리와 여백을 뺀 것.</summary>
     private int MenuAvail(int fs) => TouchUi && _clientW < _clientH && InTownView && !_townTop && !_menuAsk ? _clientW - 12 - 20 : _clientW - 8 - Text.Render("▶", fs, 0xFFFFFFFF).W - 8 - 16;
