@@ -286,6 +286,30 @@ internal sealed partial class GameWindow
         return new Text.Image(px, w, h);
     }
 
+    /// <summary>그림 아래쪽에 숫자를 얹는다 — 읽히게 바탕을 어둡게. 숫자가 더 넓으면 그만큼 넓힌다.</summary>
+    private static Text.Image Badge(Text.Image icon, Text.Image num)
+    {
+        int w = Math.Max(icon.W, num.W + 2), h = Math.Max(icon.H, num.H), ix = (w - icon.W) / 2, nx = (w - num.W) / 2, top = h - num.H;
+        var px = new uint[w * h];
+        for (int r = 0; r < icon.H; r++) Array.Copy(icon.Px, r * icon.W, px, (r + h - icon.H) * w + ix, icon.W);
+        for (int r = 0; r < num.H; r++)
+            for (int c = 0; c < w; c++)
+            {
+                uint n = c >= nx && c < nx + num.W ? num.Px[r * num.W + c - nx] : 0, a = n >> 24, o = 0;
+                uint under = Mix(px[(r + top) * w + c], 0xFF101018, 130);
+                for (int s = 0; s < 24; s += 8) o |= ((n >> s & 0xFF) * a + (under >> s & 0xFF) * (255 - a)) / 255 << s;
+                px[(r + top) * w + c] = 0xFF000000 | o;
+            }
+        return new Text.Image(px, w, h);
+
+        static uint Mix(uint a, uint b, uint k)
+        {
+            uint o = 0xFF000000;
+            for (int s = 0; s < 24; s += 8) o |= ((a >> s & 0xFF) * (255 - k) + (b >> s & 0xFF) * k) / 255 << s;
+            return o;
+        }
+    }
+
     private void DrawParty()
     {
         _partyRects.Clear();
@@ -302,7 +326,7 @@ internal sealed partial class GameWindow
         int rows = (_party.Count + _partyCols - 1) / _partyCols;
         int cellW = (_clientW - 6) / 2;   // 세로 화면의 한 칸
         if (narrow && hint.W > _clientW - 60) hint = Text.Render(PartyGearOn ? "누르면 장비 바꾸기 · 끌어 넘기기 · 초록 = 파티 최고" : "눌러 자세히 · 끌어 넘기기 · 초록 = 파티 최고", small * 5 / 6, 0xFF9098A8, bold: false);
-        if (narrow) small = Math.Max(12, cellW / 16);
+        if (narrow) small = Math.Max(12, cellW / 14);   // 두 칸에 꽉 차게(사용자 요청)
 
         // 한 사람의 글 줄 — 넷째 줄까지(이름 · 막대 · 능력 · 장비)
         Text.Image Line(string s, uint c = 0xFFFFFFFF) => Text.Render(s, small, c, bold: false);
@@ -325,19 +349,22 @@ internal sealed partial class GameWindow
         {
             bool down = u.Hp <= 0;
             uint nameColor = down ? 0xFF808080 : u.Ai ? 0xFFA0F0A0 : 0xFF90E0FF;
-            var name = NameImage(Battle.NameLine(u), g, nameColor) ?? Text.Render(CharacterNames.Of(u.Icon).Split('-')[0], fs, nameColor);
+            // 세로 화면은 이름을 줄 높이에 꽉 차게(사용자 요청)
+            var name = NameImage(Battle.NameLine(u), narrow ? Math.Max(1, (lineH + 8) / 16) : g, nameColor) ?? Text.Render(CharacterNames.Of(u.Icon).Split('-')[0], fs, nameColor);
             string head = $"  {GameNames.Class(u.Class)}  Lv {u.Level}" + (u.Team == 2 ? $"  경험 {u.Exp}/{_battle.LevelUpExp}" : "  (컴퓨터 아군)");
             // 장비 — 「무기 · 옷」 글 대신 칼 · 갑옷 그림, 이름 뒤에 무기는 공격력 · 옷은 방어력(사용자 요청)
             Text.Image Gear(bool armor)
             {
                 int id = u.Bag.Where(b => b.Equipped && b.Item >= 128 == armor).Select(b => b.Item).DefaultIfEmpty(-1).First();
                 var icon = IconImage(id >= 0 ? ItemIcon(id, true) : armor ? 10 : 0, lineH - 4) ?? Line(armor ? "옷 " : "무기 ");
-                if (narrow) icon = Shrink(icon, icon.W, lineH - 2);
+                icon = Shrink(icon, icon.W, lineH - 2);
                 // 마을에서는 더 좋은 것이 가방에 있으면 ▲(사용자 요청)
                 var up = _town != null && u.Team == 2 && _campaign?.Party.Find(r => HeroRecord.Id(r) == u.NameId) is { } rec && HasBetter(rec, armor) ? Line(" ▲", BetterColor) : null;
                 if (id < 0) return HJoin(icon, Line("-"), up);
                 int v = _tables == null || id >= _tables.Items.Count ? 0 : armor ? _tables.Items[id].Def : _tables.Items[id].Atk;
-                return HJoin(icon, Line(GameNames.Item(id)), v != 0 ? Line($"{(narrow ? " " : "  ")}{v:+0;-0}", 0xFFFFE070) : null, up);
+                // 효과 숫자는 그림 위에(사용자 요청)
+                if (v != 0) icon = Badge(icon, Text.Render($"{v:+0;-0}", Math.Max(10, small * 3 / 5), 0xFFFFE070));
+                return HJoin(icon, Line(" " + GameNames.Item(id)), up);
             }
             Text.Image weapon = Gear(false), armor = Gear(true);
             string status = down ? "쓰러짐" : string.Join(" ", Enumerable.Range(0, 6).Where(k => u.Status[k] > 0).Select(k => $"{Battle.StatusNames[k]}({u.Status[k]})"));
@@ -351,7 +378,7 @@ internal sealed partial class GameWindow
                     .Select(k => Line($"   {Battle.StatusNames[k]}({u.Status[k]})", k < 3 ? upC : badC)).ToArray());
             var atk = Stat("공격 ", u.Atk, u.Status[0] > 0, topAtk, u.Atk < lowAtk); var def = Stat("  방어 ", u.Def, u.Status[1] > 0, topDef);
             var hit = Stat("  명중 ", u.Hit, u.Status[2] > 0, topHit); var eva = Stat("  회피 ", u.Evade, u.Status[2] > 0, topEva);
-            return (Head: HJoin(name, Line(head)), Name: name, Class: Line($" {GameNames.Class(u.Class)}"), Level: Text.Render($"Lv{u.Level}", Math.Max(11, small * 5 / 6), 0xFFFFFFFF), ExpPct: Line($"{Math.Clamp(u.Exp, 0, _battle.LevelUpExp) * 100 / Math.Max(1, _battle.LevelUpExp)}%"),
+            return (Head: HJoin(name, Line(head)), Name: name, Class: Line($" {GameNames.Class(u.Class)}"), Level: Text.Render($"Lv{u.Level}", Math.Max(11, small * 5 / 6), 0xFFFFFFFF),
                     Stats1: HJoin(atk, def, hit), Stats2: HJoin(Stat("회피 ", u.Evade, u.Status[2] > 0, topEva), spd),
                     Weapon: weapon, Armor: armor, Status: StatusImg(),
                     Hp: Line($"{Math.Max(0, u.Hp)} / {u.MaxHp}"), Mp: Line($"{u.Mp} / {u.MaxMp}"),
@@ -443,11 +470,19 @@ internal sealed partial class GameWindow
             if (FaceImage(u.Icon, side) is { } face) DrawText(face, fx, ty);
             FillRect(fx, ty, c.Level.W + 8, c.Level.H, 0xC0101830);
             DrawText(c.Level, fx + 4, ty);
-            // 경험치 — 얼굴 밑 짧은 막대, 막대 위에 %. 컴퓨터 아군은 경험치가 없다
-            if (u.Team == 2) Gauge(fx, ty + lineH * 4, side, c.ExpPct, u.Exp, _battle.LevelUpExp, 0xFF2F6FC0);
+            // 경험치 — 얼굴 바로 밑에 붙인 얇은 막대, 숫자 없이(사용자 요청). 컴퓨터 아군은 경험치가 없다
+            if (u.Team == 2)
+            {
+                int eh = Math.Max(4, (lineH - 6) / 3), full = Math.Max(1, _battle.LevelUpExp);
+                FillRect(fx, ty + side, side, eh, 0xFF10162C);
+                FillRect(fx + 1, ty + side + 1, (int)((long)(side - 2) * Math.Clamp(u.Exp, 0, full) / full), eh - 2, 0xFF4F9FF0);
+            }
             else DrawText(Line("아군"), fx + (side - Line("아군").W) / 2, ty + lineH * 4);
             int tx = fx + side + 10, room = cx + cellW - 6 - tx;
-            DrawText(Shrink(HJoin(c.Name, c.Class), room, lineH), tx, ty);
+            // 이름이 길면 직업 자리를 빼고 이름만 줄인다
+            var nm = Shrink(c.Name, room - c.Class.W, lineH + 4);
+            DrawText(nm, tx, ty + (lineH - 4 - nm.H) / 2);
+            DrawText(c.Class, tx + nm.W, ty);
             DrawText(hpL, tx, ty + lineH);
             Gauge(tx + hpL.W + 6, ty + lineH, room - hpL.W - 6, c.Hp, u.Hp, u.MaxHp, 0xFFA87010);
             if (u.MaxMp > 0)
@@ -479,6 +514,15 @@ internal sealed partial class GameWindow
     private void DrawPartyDetail(Unit u)
     {
         int g = Math.Max(1, Math.Min(HudZoom, (_clientH - 40) / (16 * 16)));
+        // 패시브(곡우) — 칸이 늘어 넘치면 한 단계씩 줄인다
+        var passives = _battle.Rules.Passives.Where(p => p.NameId == u.NameId).ToList();
+        if (passives.Count > 0) while (g > 1 && !DrawPartyDetailAt(u, g, passives, measure: true)) g--;
+        DrawPartyDetailAt(u, g, passives, measure: false);
+    }
+
+    /// <summary>measure 면 그리지 않고 화면에 다 들어가는지만.</summary>
+    private bool DrawPartyDetailAt(Unit u, int g, List<Passive> passives, bool measure)
+    {
         int fs = Math.Max(14, 7 * g), small = Math.Max(12, fs * 5 / 6), lineH = 16 * g + 4 * g;
         int W = Math.Min(_clientW - 24, 16 * g * 30), x0 = (_clientW - W) / 2;
         Text.Image T(string s, uint c = 0xFFFFFFFF, int size = 0) => Text.Render(s, size > 0 ? size : fs, c, bold: size == 0);
@@ -499,7 +543,13 @@ internal sealed partial class GameWindow
         if (faceW > W / 3) { faceH = faceH * (W / 3) / Math.Max(1, faceW); faceW = W / 3; }
         int topH = Math.Max(faceH + 16, lineH * 5 + 16), listH = lineH * listRows + 24;
         var hint = T(TouchUi ? "누르면 목록으로" : "←→ 다른 사람 · Esc · Enter 목록으로", 0xFF9098A8, small);
-        int y0 = Math.Max(8, (_clientH - topH - listH - hint.H - 16) / 2);
+        // 패시브 줄 — 아직 전투에 안 들어간 것은 흐리게
+        var passiveLines = passives.OrderByDescending(p => p.Applied)
+            .SelectMany(p => Wrap(p.Text + (p.Applied ? "" : " (미적용)"), small, W - 32 - small).Select((l, i) => (Line: l, First: i == 0, p.Applied))).ToList();
+        int passiveRow = small * 3 / 2, passiveH = passives.Count > 0 ? fs * 2 + passiveLines.Count * passiveRow + 20 : 0, passiveGap = passiveH > 0 ? 8 : 0;
+        int total = topH + passiveGap + passiveH + listH + hint.H + 16;
+        if (measure) return total + 16 <= _clientH;
+        int y0 = Math.Max(8, (_clientH - total) / 2);
         FillRect(0, 0, _clientW, _clientH, 0x90000000);
 
         // 위 — 얼굴 · 이름 · 능력 · 막대
@@ -544,6 +594,20 @@ internal sealed partial class GameWindow
 
         // 아래 — 물건 | 마법
         int ly = y0 + topH + 8;
+        if (passiveH > 0)
+        {
+            Panel(x0, ly, W, passiveH);
+            DrawText(T("패시브", 0xFFFFE070), x0 + 16, ly + 10);
+            for (int i = 0; i < passiveLines.Count; i++)
+            {
+                var (line, first, applied) = passiveLines[i];
+                uint color = applied ? 0xFFC8F0B0 : 0xFF98A4C8;
+                int py = ly + 10 + fs * 2 + i * passiveRow;
+                if (first) DrawText(T("·", color, small), x0 + 16, py);
+                DrawText(T(line, color, small), x0 + 16 + small, py);
+            }
+            ly += passiveH + passiveGap;
+        }
         Panel(x0, ly, W, listH);
         int colX0 = x0 + 16, colX1 = narrow ? colX0 : x0 + W / 2 + 8, colW1 = narrow ? W - 32 : W / 2 - 24;
         int iy = ly + 12;
@@ -585,5 +649,6 @@ internal sealed partial class GameWindow
         var who = T($"{_partyIndex + 1} / {_party.Count}", 0xFF9098A8, small);
         DrawText(who, x0 + W - who.W - 8, ly + listH + 6);
         DrawText(hint, x0 + 8, ly + listH + 6);
+        return true;
     }
 }

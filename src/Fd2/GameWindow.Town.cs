@@ -384,12 +384,22 @@ internal sealed partial class GameWindow
     private bool HasBetter(byte[] r, bool armor) =>
         PoolRows().Select(p => p.Item).Concat(Town.Bag(r).Where(b => !b.Equipped).Select(b => b.Item)).Any(i => i >= 128 == armor && BetterGear(r, i));
 
-    /// <summary>살 장비가 지금 낀 같은 자리(무기 · 방어구) 것보다 얼마나 나은가 — 「공격+5 방어-2」(사용자 요청).</summary>
+    /// <summary>살 장비가 지금 낀 같은 자리(무기 · 방어구) 것 대신이면 능력치가 어떻게 바뀌나 — 「공격 172→272 명중 130→125」, 바뀌는 것만(사용자 요청).</summary>
     private string GearDiff(byte[] r, int item)
     {
         var items = _tables!.Items;
         var now = Town.Bag(r).Where(b => b.Equipped && b.Item < 128 == item < 128).Select(b => b.Item).ToList();
         if (now.Contains(item)) return "지금과 같음";
+        if (MemberOf(r) is { } u)
+        {
+            var was = (u.Atk, u.Hit, u.Def, u.Evade);
+            u.Bag.RemoveAll(b => b.Equipped && b.Item < 128 == item < 128);
+            u.Bag.Add((item, true));
+            _battle.Recompute(u);
+            var turns = new[] { ("공격", was.Atk, u.Atk), ("명중", was.Hit, u.Hit), ("방어", was.Def, u.Def), ("회피", was.Evade, u.Evade) }
+                .Where(s => s.Item2 != s.Item3).Select(s => $"{s.Item1} {s.Item2}→{s.Item3}").ToList();
+            return turns.Count == 0 ? "지금과 같음" : string.Join("  ", turns);
+        }
         var a = items[item];
         int atk = a.Atk, hit = a.Hit, def = a.Def, eva = a.Evade;
         foreach (int o in now) { var b = items[o]; atk -= b.Atk; hit -= b.Hit; def -= b.Def; eva -= b.Evade; }
@@ -400,6 +410,27 @@ internal sealed partial class GameWindow
         if (eva != 0) parts.Add($"회피{eva:+0;-0}");
         string head = now.Count == 0 ? "장비 없음 → " : "";
         return parts.Count == 0 ? "지금과 같음" : head + string.Join(" ", parts);
+    }
+
+    /// <summary>
+    /// 동료 장비 목록의 한 줄 — 그 물건이 주는 값과 지금 낀 것보다 오르내리는 폭: 「방어+64 ▲16 회피+5」(사용자 요청). 「장비 중」 줄과 같은 기준이라 바로 견준다.
+    /// </summary>
+    private string GearGain(byte[] r, int item)
+    {
+        var items = _tables!.Items;
+        var now = Town.Bag(r).Where(b => b.Equipped && b.Item < 128 == item < 128).Select(b => items[b.Item]).ToList();
+        var a = items[item];
+        var parts = new List<string>();
+        foreach (var (name, get) in new (string, Func<ItemInfo, int>)[] { ("공격", i => i.Atk), ("명중", i => i.Hit), ("방어", i => i.Def), ("회피", i => i.Evade) })
+        {
+            int v = get(a), d = v - now.Sum(get);
+            if (v == 0 && d == 0) continue;
+            parts.Add($"{name}{v:+0;-0;+0}{(d > 0 ? $" ▲{d}" : d < 0 ? $" ▼{-d}" : "")}");
+        }
+        // 사거리는 지금 무기와 다를 때만
+        if (item < 128 && !now.Any(i => (i.RangeMin, i.RangeMax) == (a.RangeMin, a.RangeMax)) && (a.RangeMax > 1 || now.Count > 0))
+            parts.Add(a.RangeMin == a.RangeMax ? $"사거리 {a.RangeMax}" : $"사거리 {a.RangeMin}~{a.RangeMax}");
+        return string.Join(" ", parts);
     }
 
     /// <summary>사서 공통 가방에(w-114).</summary>
@@ -839,16 +870,26 @@ internal sealed partial class GameWindow
             _menu.Add((GoldLine("물건 — "), () => { }, default));
         }
         int first = _menu.Count + 1;
-        // 무기 · 방어구 · 기타로 나눠(사용자 요청) — 낀 것, 제 가방, 공통 가방(누르면 바로 장비) 차례
+        // 지금 낀 것은 맨 위에 따로(사용자 요청) — 무기 먼저
+        var worn = Enumerable.Range(0, bag.Count).Where(k => bag[k].Equipped).OrderBy(k => ItemGroup(bag[k].Item)).ToList();
+        if (worn.Count > 0)
+        {
+            _menuHeads.Add(_menu.Count);
+            _menu.Add(("장비 중", () => { }, default));
+            foreach (int k in worn) OwnRow(k);
+        }
+        // 나머지는 무기 · 방어구 · 기타로 나눠(사용자 요청) — 제 가방, 공통 가방(누르면 바로 장비) 차례
         for (int g = 0; g < ItemGroups.Length; g++)
         {
-            var own = Enumerable.Range(0, bag.Count).Where(k => ItemGroup(bag[k].Item) == g).OrderByDescending(k => bag[k].Equipped).ToList();
+            var own = Enumerable.Range(0, bag.Count).Where(k => !bag[k].Equipped && ItemGroup(bag[k].Item) == g).ToList();
             var pool = wear.Where(p => ItemGroup(p.Item) == g).ToList();
             if (own.Count + pool.Count == 0) continue;
             AddHead(g, own.Count + pool.Sum(p => p.Count));
             foreach (int k in own) OwnRow(k);
             foreach (var (item, count) in pool) PoolRow(item, count);
         }
+        // 폰은 파티 창에서 누르면 바로 여기라 상세창에 닿을 길이 없다
+        if (TouchUi) _menu.Add(("상세 정보", () => { if (MemberOf(r) is { } who) OpenUnitDetail(who); }, default));
         _menu.Add(("돌아가기", () => OpenGiveFrom(page), default));
         EndTownMenu(first);
 
@@ -861,7 +902,7 @@ internal sealed partial class GameWindow
             bool usable = _town?.UsableHere(bag[k].Item) == true;
             bool better = !bag[k].Equipped && BetterGear(r, bag[k].Item);
             if (better) _menuBetter.Add(_menu.Count);
-            _menu.Add(($"{(better ? "▲ 추천" : " ")}	{(bag[k].Equipped ? "(장비) " : gear ? "(가방) " : "")}{ItemEffect(bag[k].Item)}", () =>
+            _menu.Add(($"{(better ? "▲ 추천" : " ")}	{(gear && !bag[k].Equipped ? "(가방) " + GearGain(r, bag[k].Item) : ItemEffect(bag[k].Item))}", () =>
             {
                 if (gear) OpenGearChoice(page, member, slot);
                 else if (usable) OpenUseChoice(page, member, slot);   // 역량약수 같은 것 — 쓰기 · 건네주기(w-187)
@@ -875,7 +916,7 @@ internal sealed partial class GameWindow
             // 지금 장비와의 차이 — 누르면 바로 입고, 벗은 것은 공통 가방으로 가서 이 목록에 나온다
             bool better = BetterGear(r, item);
             if (better) _menuBetter.Add(_menu.Count);
-            _menu.Add(($"{(better ? "▲ 추천" : "")}{(count > 1 ? $"  {count}개" : " ")}	{GearDiff(r, item)}", () =>
+            _menu.Add(($"{(better ? "▲ 추천" : "")}{(count > 1 ? $"  {count}개" : " ")}	{GearGain(r, item)}", () =>
             {
                 if (_town is not { } town || !Pool.Contains(item)) return;
                 var res = town.Put(member, item, true);

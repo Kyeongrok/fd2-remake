@@ -2887,7 +2887,7 @@ internal sealed partial class GameWindow
             var price = better ? Text.Render(cols[0], fs * 3 / 4, BetterColor) : MemberText(cols[0], i, fs);
             var name = _menuGlyphs.TryGetValue(i, out int line) ? NameImage(line, MenuNameScale(fs), 0xFFFFE070) : null;
             var icon = _menuIcons.TryGetValue(i, out int ic) ? IconImage(ic, Math.Max(price.H, name?.H ?? 0)) : MenuFaceImage(i, 2 * Math.Max(price.H, name?.H ?? 0));
-            return (Plain: (Text.Image?)null, Icon: icon, Name: name, Price: price, Effect: cols[1].Length > 0 ? Text.Render(cols[1], fs, better ? BetterColor : 0xFFFFFFFF) : null, Said: cols[1]);
+            return (Plain: (Text.Image?)null, Icon: icon, Name: name, Price: price, Effect: cols[1].Length > 0 ? EffectText(cols[1], fs, better ? BetterColor : 0xFFFFFFFF, 0xFFFFFFFF) : null, Said: cols[1]);
         }).ToList();
         int gap = Math.Max(8, fs / 2), iconW = rows.Max(r => r.Icon?.W ?? 0), nameW = rows.Max(r => r.Name?.W ?? 0), priceW = rows.Max(r => r.Price?.W ?? 0);
         // 세로 화면에서 옆이 잘리면 효과는 아랫줄로(사용자 요청) — 줄이 길어져도 메뉴는 끌어 넘긴다
@@ -2912,7 +2912,7 @@ internal sealed partial class GameWindow
             int w = priceX + priceW;
             if (below && r.Effect != null)
             {
-                var lines = Wrap(r.Said, small, Math.Max(small, avail - iconW)).Select(l => Text.Render(l, small, _menuBetter.Contains(i) ? BetterColor : 0xFFC8D0E0)).ToList();
+                var lines = Wrap(r.Said, small, Math.Max(small, avail - iconW)).Select(l => EffectText(l, small, _menuBetter.Contains(i) ? BetterColor : 0xFFC8D0E0, 0xFFC8D0E0)).ToList();
                 var stack = StackRows(ComposeRow(parts, w), lines, iconW);
                 return face && r.Icon is { } f ? ComposeRow([(stack, 0), (f, 0)], stack.W) : stack;
             }
@@ -2920,6 +2920,11 @@ internal sealed partial class GameWindow
             return ComposeRow(parts, w);
         }).ToList();
     }
+
+    /// <summary>효과 글 — ▲(오름)는 초록, ▼(내림)는 빨강으로, 나머지는 plain. 화살표가 없으면 통째로 color.</summary>
+    private static Text.Image EffectText(string s, int size, uint color, uint plain) =>
+        s.IndexOfAny(['▲', '▼']) < 0 ? Text.Render(s, size, color)
+            : HJoin(s.Split(' ').Select((w, k) => Text.Render(k == 0 ? w : " " + w, size, w.StartsWith('▲') ? BetterColor : w.StartsWith('▼') ? 0xFFFF8080 : plain)).ToArray());
 
     /// <summary>메뉴 줄 글이 쓸 수 있는 폭 — 화면 폭에서 ▶ 자리와 여백을 뺀 것.</summary>
     private int MenuAvail(int fs) => TouchUi && _clientW < _clientH && InTownView && !_townTop && !_menuAsk ? _clientW - 12 - 20 : _clientW - 8 - Text.Render("▶", fs, 0xFFFFFFFF).W - 8 - 16;

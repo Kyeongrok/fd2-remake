@@ -89,6 +89,9 @@ public sealed class ExeRules
     /// </summary>
     public IReadOnlyList<VictoryReward> VictoryRewards { get; private init; } = [];
 
+    /// <summary>캐릭터마다의 패시브(곡우) — 상세창이 보인다. 다른 버전은 비어 있다.</summary>
+    public IReadOnlyList<Passive> Passives { get; private init; } = [];
+
     public static readonly ExeRules Original = new();
 
     private const int CodeOffset = 0x26014;
@@ -158,6 +161,7 @@ public sealed class ExeRules
             ExtraStrikes = ReadExtraStrikes(exe) ?? d.ExtraStrikes,
             Buff = BuffCode.Read(exe),
             VictoryRewards = VictoryReward.ReadAll(exe),
+            Passives = Passive.Read(exe),
             HealFromCode = X86Cpu.CodeAt(exe, 0x1C947, "8B 54 24 1C") && X86Cpu.CodeAt(exe, 0x1C990, "0F B7 46 40")
                            && !X86Cpu.CodeAt(exe, 0x1C94B, "89 D0 C1 E0 03 01 C2 BB 0A 00 00 00 89 D0 C1 FA 1F F7 FB 89 C5 E8"),
         };
