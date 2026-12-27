@@ -3035,14 +3035,18 @@ internal sealed partial class GameWindow
         bool showAttacker = !ranged || !hit || a == d;
         bool showDefender = (!ranged || hit) && a != d || a == d && hit;
 
-        int defenderSide = 0;   // 맞는 쪽이 선 쪽(오른쪽 1) — 피해 숫자를 그 위에
-        // 맞는 컷의 번쩍임 — 원작(sub_2FF01)은 바탕 색만 6틱 바꾼다. 사람 위에 덮거나 깜빡이면 아군 · 적이 깜빡여 보인다
+                // 맞는 컷의 번쩍임 — 원작(sub_2FF01)은 바탕 색만 6틱 바꾼다. 사람 위에 덮거나 깜빡이면 아군 · 적이 깜빡여 보인다
         if (_sfxFlash > 0) FillRect(bx, by, bw, bh, SpellFlashColor());
         // 두 캐릭터 정보 창(원작) — 오른쪽에 선 사람은 위 오른쪽, 왼쪽 사람은 아래 왼쪽.
         // 원작(sub_2FACD)은 배경 버퍼에 그려 두고 컷마다 그 위에 사람 · 효과를 그린다 — 사람 뒤에 있어야 말 탄 기사의 머리 · 창이 안 가린다(버그 리포트 #29)
-        int aSide = _strikeMotion != null ? SideOf(_strikeMotion) : a.Side == Side.Player ? 1 : 0;
+        // 자리는 늘 편으로 정한다 — 우리 편 오른쪽 · 적 왼쪽, 같은 편끼리면 상대를 맞은편에. 전에는 모션 컷들의 평균 x 로 어림해
+        // 앞으로 뛰거나 큰 이펙트가 든 공격 모션(모션패치 등)이면 자리가 바뀌거나 겹쳤다(버그 리포트 #35 · #36).
+        int aSide = a.Side == Side.Player ? 1 : 0;
+        bool aMirror = _strikeMotion != null && StrikeSide(_strikeMotion, a.Icon) != aSide;   // 모션이 반대쪽에 그려져 있으면 이펙트까지 통째로 뒤집는다
+        int StrikeX(MotionFrame f) => aMirror ? Motion.ScreenWidth - f.X - f.Width : f.X;
+        int defenderSide = a == d ? aSide : 1 - aSide;   // 맞는 쪽이 선 쪽(오른쪽 1) — 피해 숫자를 그 위에
         DrawStrikePanel(a, aSide, bx, by, s);
-        if (a != d) DrawStrikePanel(d, 1 - aSide, bx, by, s, ShownHp(d));
+        if (a != d) DrawStrikePanel(d, defenderSide, bx, by, s, ShownHp(d));
         DrawSpellFx(bx, by, s, clip, back: true);
         if (showDefender)
         {
@@ -3052,17 +3056,15 @@ internal sealed partial class GameWindow
             if (stand != null)
             {
                 var f = stand.Frames[(int)(_time * 6) % stand.Frames.Count];
-                // 원본 모션은 편마다 자리가 정해져 있다(주인공은 오른쪽, 몬스터는 왼쪽).
-                // 공격하는 쪽 모션과 같은 쪽에 서 있을 때만 좌우로 뒤집어 맞은편에 세운다.
-                bool mirror = a != d && SideOf(stand) == (_strikeMotion != null ? SideOf(_strikeMotion) : 1);
-                defenderSide = mirror ? 1 - SideOf(stand) : SideOf(stand);
+                // 원본 모션은 그려진 자리가 정해져 있다(주인공은 오른쪽, 몬스터는 왼쪽) — 서야 할 쪽과 다를 때만 좌우로 뒤집는다.
+                bool mirror = SideOf(stand) != defenderSide;
                 int fx = mirror ? Motion.ScreenWidth - f.X - f.Width : f.X;
                 BlitFrame(f.Pixels, f.Width, f.Height, bx + fx * s + shake, by + f.Y * s, s, mirror, tint, amount, clip);
             }
             else
             {
-                var icon = _icons.Frame(d.Icon, (int)Dir.Right * 3);
-                BlitFrame(icon, T, T, bx + bw / 6 + shake, by + bh / 3, s * 3, false, tint, amount, clip);
+                var icon = _icons.Frame(d.Icon, (int)(defenderSide == 1 ? Dir.Left : Dir.Right) * 3);
+                BlitFrame(icon, T, T, (defenderSide == 1 ? bx + bw * 2 / 3 - T * s : bx + bw / 6) + shake, by + bh / 3, s * 3, false, tint, amount, clip);
             }
         }
         if (showAttacker)
@@ -3073,7 +3075,7 @@ internal sealed partial class GameWindow
                 if (_strikeBodyEnd >= 0 && _strikeFrame > _strikeBodyEnd)
                 {
                     var body = _strikeMotion.Frames[_strikeBodyEnd];
-                    BlitFrame(body.Pixels, body.Width, body.Height, bx + body.X * s, by + body.Y * s, s, false, 0, 0, clip);
+                    BlitFrame(body.Pixels, body.Width, body.Height, bx + StrikeX(body) * s, by + body.Y * s, s, aMirror, 0, 0, clip);
                 }
                 if (_skillSheet is { } sheet && _strikeFrame > _strikeBodyEnd)
                 {
@@ -3082,19 +3084,20 @@ internal sealed partial class GameWindow
                     {
                         var (spx, sw, sh) = sheet.Frames[sf];
                         double kx = s * _skillKx, ky = s * _skillKy;
-                        BlendFrame(spx, sw, sh, bx + _skillAnchor.X * s - sheet.PivotX * kx, by + _skillAnchor.Y * s - sheet.PivotY * ky, kx, clip, ky);
+                        double ex = aMirror ? (Motion.ScreenWidth - _skillAnchor.X) * s - (sw - sheet.PivotX) * kx : _skillAnchor.X * s - sheet.PivotX * kx;
+                        BlendFrame(spx, sw, sh, bx + ex, by + _skillAnchor.Y * s - sheet.PivotY * ky, kx, clip, ky, aMirror);
                     }
                 }
                 else
                 {
                     var f = _strikeMotion.Frames[_strikeFrame];
-                    BlitFrame(f.Pixels, f.Width, f.Height, bx + f.X * s, by + f.Y * s, s, false, 0, 0, clip);
+                    BlitFrame(f.Pixels, f.Width, f.Height, bx + StrikeX(f) * s, by + f.Y * s, s, aMirror, 0, 0, clip);
                 }
             }
             else
             {
-                var big = _icons.Frame(a.Icon, (int)Dir.Left * 3 + _strikeFrame % 3);
-                BlitFrame(big, T, T, bx + bw * 2 / 3 - T * s, by + bh / 3, s * 3, false, 0, 0, clip);
+                var big = _icons.Frame(a.Icon, (int)(aSide == 1 ? Dir.Left : Dir.Right) * 3 + _strikeFrame % 3);
+                BlitFrame(big, T, T, aSide == 1 ? bx + bw * 2 / 3 - T * s : bx + bw / 6, by + bh / 3, s * 3, false, 0, 0, clip);
             }
         }
 
@@ -3223,8 +3226,15 @@ internal sealed partial class GameWindow
         return _backs[i] = px;
     }
 
-    /// <summary>모션이 화면 어느 쪽에 서 있나 — 오른쪽 1, 왼쪽 0(컷들의 가운데 x 로).</summary>
-    private static int SideOf(Motion m) => m.Frames.Average(f => f.X + f.Width / 2.0) > Motion.ScreenWidth / 2.0 ? 1 : 0;
+    /// <summary>
+    /// 모션이 화면 어느 쪽에 그려져 있나 — 오른쪽 1, 왼쪽 0. 아직 제자리인 첫 컷의 가운데 x 로 본다.
+    /// 컷 평균으로 보면 앞으로 뛰는 공격이 반대쪽으로 잡힌다.
+    /// </summary>
+    private static int SideOf(Motion m) => m.Frames[0].X + m.Frames[0].Width / 2.0 > Motion.ScreenWidth / 2.0 ? 1 : 0;
+
+    /// <summary>공격 · 마법 모션이 그려진 쪽 — 첫 컷부터 화면만 한 이펙트면 자리를 알 수 없으니 서기 모션을 따른다.</summary>
+    private int StrikeSide(Motion m, int icon) =>
+        m.Frames[0].Width >= Motion.ScreenWidth * 3 / 4 && StandOf(icon) is { } stand ? SideOf(stand) : SideOf(m);
 
     private Motion? StandOf(int icon)
     {
@@ -3236,7 +3246,7 @@ internal sealed partial class GameWindow
 
     /// <summary>w x h 그림을 s 배로 — 좌우 뒤집기, 색 섞기(amount 0~255), 클립 상자 안에만.</summary>
     /// <summary>알파가 있는 그림을 k 배(실수)로 클립 안에 겹친다 — 바꿔 끼운 필살기 이펙트(w-161).</summary>
-    private void BlendFrame(uint[] px, int w, int h, double x, double y, double k, (int X0, int Y0, int X1, int Y1) clip, double ky = 0)
+    private void BlendFrame(uint[] px, int w, int h, double x, double y, double k, (int X0, int Y0, int X1, int Y1) clip, double ky = 0, bool mirror = false)
     {
         if (ky <= 0) ky = k;
         int y0 = Math.Max(Math.Max(0, clip.Y0), (int)Math.Floor(y)), y1 = Math.Min(Math.Min(_fbH, clip.Y1), (int)Math.Ceiling(y + h * ky));
@@ -3249,6 +3259,7 @@ internal sealed partial class GameWindow
             {
                 int sx = (int)((xx + 0.5 - x) / k);
                 if (sx < 0 || sx >= w) continue;
+                if (mirror) sx = w - 1 - sx;
                 uint c = px[sy * w + sx], a = c >> 24;
                 if (a == 0) continue;
                 ref uint d = ref _fb[yy * _fbW + xx];
