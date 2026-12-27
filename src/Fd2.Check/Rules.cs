@@ -99,7 +99,7 @@ internal static class Rules
         var camp = new Campaign { NextScene = 7, Gold = 12345 };
         camp.Party.Add(new byte[HeroRecord.Size]);
         camp.Shared.AddRange([192, 193]);
-        one.WriteSlot(0, camp);
+        one.WriteSlot(0, camp, null);
         var back1 = SaveFile.FromBytes(one.ToBytes(), one.SharedJson)?.ReadSlot(0);
         Same("세이브 코드 바이트 왕복 — 다음 장 · 돈 · 동료 수 · 공통 가방", back1 is { } bc ? (bc.NextScene, bc.Gold, bc.Party.Count, string.Join(",", bc.Shared)) : default,
              (7, 12345, 1, "192,193"));

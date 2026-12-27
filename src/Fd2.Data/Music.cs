@@ -41,6 +41,13 @@ public static class Music
     ];
 
     /// <summary>
+    /// 길게 깔리는 오르간(MT-32 11번 — 곡 3 · 10(마을) · 15(도구점)). GM 오르간은 배음이 세서 「삐-」 하고 다른 악기를 덮는다(w-209).
+    /// 안드로이드 음원(Sonivox)은 셋째 배음이 가장 커서 줄여도 남으므로 부드러운 Polysynth 로 바꾸고, 다른 데서는 오르간 그대로 소리 크기만 40% 로.
+    /// </summary>
+    private const int MtOrgan = 11, PhoneOrgan = 90;
+    private const double OrganLevel = 0.4;
+
+    /// <summary>
     /// 그 곡의 MIDI 파일을 cacheDir 에 만들어 두고 경로를 준다(이미 있으면 그대로) — 곡이 아니면 null.
     /// 파일 이름에 원본 크기를 넣어, 판이 바뀌어 곡이 달라지면 새로 만든다.
     /// </summary>
@@ -48,7 +55,7 @@ public static class Music
     {
         if (!Has(dir, index)) return null;
         var xmi = Dat.Load(Path.Combine(dir, "FDMUS.DAT"), index);
-        string path = Path.Combine(cacheDir, $"fdmus{index:D2}-{xmi.Length}-gm.mid");
+        string path = Path.Combine(cacheDir, $"fdmus{index:D2}-{xmi.Length}-gm2.mid");
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(cacheDir);
@@ -57,7 +64,10 @@ public static class Music
         return path;
     }
 
-    public static byte[] ToMidi(byte[] xmi)
+    public static byte[] ToMidi(byte[] xmi) => ToMidi(xmi, OperatingSystem.IsAndroid());
+
+    /// <summary>phone 이면 안드로이드 음원에 맞춘 악기로.</summary>
+    public static byte[] ToMidi(byte[] xmi, bool phone)
     {
         int evnt = Find(xmi, "EVNT"u8);
         if (evnt < 0) throw new InvalidDataException("XMIDI 에 EVNT 가 없습니다");
@@ -67,6 +77,7 @@ public static class Music
         // (시각, 차례, 바이트들) — 같은 시각이면 노트 오프를 먼저
         var events = new List<(long Time, int Order, byte[] Bytes)>();
         long time = 0;
+        var programs = new int[16];   // 갈래마다 지금 MT-32 악기
         while (p < end)
         {
             byte b = xmi[p];
@@ -84,12 +95,15 @@ public static class Music
                 {
                     byte note = xmi[p++], vel = xmi[p++];
                     long dur = VarLen(xmi, ref p);
+                    // 세기의 제곱쯤으로 소리가 커서 √ 로 줄인다
+                    if (!phone && (b & 0x0F) != 9 && programs[b & 0x0F] == MtOrgan && vel > 0) vel = (byte)Math.Max(1, Math.Round(vel * Math.Sqrt(OrganLevel)));
                     events.Add((time, 1, [b, note, vel]));
                     events.Add((time + dur, 0, [(byte)(0x80 | b & 0x0F), note, 0x40]));
                     break;
                 }
                 case 0xC0 when (b & 0x0F) != 9:   // 악기 — MT-32 번호를 GM 번호로(드럼 갈래 10 은 그대로)
-                    events.Add((time, 1, [b, MtToGm[xmi[p++] & 0x7F]]));
+                    int mt = programs[b & 0x0F] = xmi[p++] & 0x7F;
+                    events.Add((time, 1, [b, phone && mt == MtOrgan ? (byte)PhoneOrgan : MtToGm[mt]]));
                     break;
                 case 0xC0 or 0xD0:
                     events.Add((time, 1, [b, xmi[p++]]));

@@ -57,8 +57,8 @@ internal sealed partial class GameWindow
         if (_codeBusy) { Toast("아직 올리거나 받는 중입니다"); return; }
         var one = SaveFile.New();
         string kind;
-        if (c.Battle is { } b) { one.WriteBattle(b); kind = "battle"; }
-        else { one.WriteSlot(0, c); kind = "slot"; }
+        if (c.Battle is { } b) { one.WriteBattle(b, b.SavedAt); kind = "battle"; }
+        else { one.WriteSlot(0, c, c.SavedAt); kind = "slot"; }
         var body = new
         {
             v = 1, install = InstallId(), version = AppVersion, game = CloudKey, gameName = VersionName,
@@ -154,7 +154,7 @@ internal sealed partial class GameWindow
         _codeFull = null;
         var rows = got.IsBattle
             ? Enumerable.Range(0, BattleSlots).Select(k => ReadBattleAt(BattleSlotPath(false, k)) is { } b
-                ? $"전황 {k + 1} — {ChapterName(b.Scene)} {b.Turn}턴 · {SavedAt(BattleSlotPath(false, k))}" : $"전황 {k + 1} — 빈 칸")
+                ? $"전황 {k + 1} — {ChapterName(b.Scene)} {b.Turn}턴 · {When(BattleTime(b, BattleSlotPath(false, k)))}" : $"전황 {k + 1} — 빈 칸")
             : Enumerable.Range(0, TownSlots).Select(k => $"기록 {k + 1} — {(ReadTownSlot(k) is { } c ? $"{ChapterName(c.NextScene)} 앞 · {SlotDetail(c)}" : "빈 칸")}");
         AskChoice("빈 칸이 없습니다 — 덮어쓸 기록을 고르세요", rows.ToArray(), k =>
         {
@@ -164,10 +164,11 @@ internal sealed partial class GameWindow
                 {
                     string path = BattleSlotPath(false, k);
                     var save = SaveFile.Load(path);
-                    save.WriteBattle(got.File.ReadBattle()!);
+                    var b = got.File.ReadBattle()!;
+                    save.WriteBattle(b, b.SavedAt ?? DateTime.Now);
                     save.Save(path);
                 }
-                else WriteTownSlot(k, got.File.ReadSlot(0)!);
+                else if (got.File.ReadSlot(0) is { } c) WriteTownSlot(k, c, c.SavedAt);
                 _hasSaves = null;
                 _continueDirty = true;
                 Toast($"받았습니다 — {(got.IsBattle ? "전황" : "기록")} {k + 1}");
@@ -185,7 +186,7 @@ internal sealed partial class GameWindow
             string path = BattleSlotPath(false, k);
             if (ReadBattleAt(path) != null) continue;
             var save = SaveFile.Load(path);
-            save.WriteBattle(b);
+            save.WriteBattle(b, b.SavedAt ?? DateTime.Now);
             save.Save(path);
             _hasSaves = null;
             return $"전황 {k + 1}";
@@ -200,7 +201,7 @@ internal sealed partial class GameWindow
         for (int k = 0; k < TownSlots; k++)
         {
             if (ReadTownSlot(k) != null) continue;
-            WriteTownSlot(k, c);
+            WriteTownSlot(k, c, c.SavedAt);
             return $"기록 {k + 1}";
         }
         return "";

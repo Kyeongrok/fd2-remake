@@ -130,6 +130,25 @@ public sealed class SaveFile
     /// <summary>검사합이 맞나 — 싸움 중 기록을 불러오기 전에 본다(sub_10010, 틀리면 글 436).</summary>
     public bool SumOk => BinaryPrimitives.ReadUInt32LittleEndian(Data.AsSpan(SumAt)) == Sum(Data);
 
+    // ── 저장한 일시(w-211) — 원작이 안 쓰는 자리에 「FD2T」 + 유닉스 초 4바이트. 원작 파일은 찌꺼기가 있을 수 있어 표시가 맞을 때만 읽는다 ──
+
+    private const int BattleStamp = 12501, SlotStamp = 2570;
+
+    private DateTime? StampAt(int at) =>
+        Data.AsSpan(at, 4).SequenceEqual("FD2T"u8) ? DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadUInt32LittleEndian(Data.AsSpan(at + 4))).LocalDateTime : null;
+
+    private void Stamp(int at, DateTime when)
+    {
+        "FD2T"u8.CopyTo(Data.AsSpan(at));
+        BinaryPrimitives.WriteUInt32LittleEndian(Data.AsSpan(at + 4), (uint)new DateTimeOffset(when).ToUnixTimeSeconds());
+    }
+
+    /// <summary>일시가 없는 옛 싸움 중 기록에 적는다 — 같은 파일의 마을 칸을 쓰면 파일 시각이 바뀌므로 그 전에.</summary>
+    public void KeepBattleTime(DateTime when)
+    {
+        if (BattleSceneIndex != null && StampAt(BattleStamp) == null) Stamp(BattleStamp, when);
+    }
+
     // ── 마을 기록 슬롯 ──────────────────────────────────────────────────────
 
     private static int SlotAt(int k) => SlotBase + SlotSize * k;
@@ -146,10 +165,12 @@ public sealed class SaveFile
         for (int i = 0; i < n; i++) c.Party.Add(Data.AsSpan(at + HeroRecord.Size * i, HeroRecord.Size).ToArray());
         (c.TerrainWindow, c.Option3, c.Music, c.Sound) = (Data[at + 2566], Data[at + 2567], Data[at + 2568], Data[at + 2569]);
         if (_shared.TryGetValue(k.ToString(), out var pool)) c.Shared.AddRange(pool);
+        c.SavedAt = StampAt(at + SlotStamp);
         return c;
     }
 
-    public void WriteSlot(int k, Campaign c)
+    /// <summary>슬롯 k 에 쓴다 — when 은 저장한 일시, null 이면 모름(안 적는다).</summary>
+    public void WriteSlot(int k, Campaign c, DateTime? when)
     {
         int at = SlotAt(k);
         Array.Clear(Data, at, 2560);
@@ -158,7 +179,8 @@ public sealed class SaveFile
         Data[at + 2561] = (byte)Math.Min(c.Party.Count, Campaign.MaxParty);
         BinaryPrimitives.WriteInt32LittleEndian(Data.AsSpan(at + 2562), c.Gold);
         (Data[at + 2566], Data[at + 2567], Data[at + 2568], Data[at + 2569]) = (c.TerrainWindow, c.Option3, c.Music, c.Sound);
-        Array.Clear(Data, at + 2570, 30);
+        Array.Clear(Data, at + SlotStamp, 30);
+        if (when is { } w) Stamp(at + SlotStamp, w);
         _shared[k.ToString()] = c.Shared.ToList();
     }
 
@@ -184,7 +206,7 @@ public sealed class SaveFile
     /// <summary>
     /// 싸움 중 기록을 쓴다(sub_19DF7) — 슬롯은 그대로 두고 0 ~ 12500 만. 처음 쓰는 파일이면 슬롯 장면 넷은 0xFF(빈 칸) 그대로.
     /// </summary>
-    public void WriteBattle(BattleRecord b)
+    public void WriteBattle(BattleRecord b, DateTime? when)
     {
         Array.Clear(Data, 0, SlotBase);
         b.Info.AsSpan(0, Math.Min(b.Info.Length, BattleInfoSize)).CopyTo(Data.AsSpan(BattleInfo));
@@ -205,6 +227,7 @@ public sealed class SaveFile
         Data[BattlePartyCount] = (byte)Math.Min(b.Party.Count, Campaign.MaxParty);
         BinaryPrimitives.WriteInt32LittleEndian(Data.AsSpan(BattleGold), b.Gold);
         (Data[12497], Data[12498], Data[12499], Data[12500]) = (b.Option3, b.TerrainWindow, b.Music, b.Sound);
+        if (when is { } w) Stamp(BattleStamp, w);
         _shared["battle"] = b.Shared.ToList();
     }
 
@@ -225,6 +248,7 @@ public sealed class SaveFile
         for (int i = 0; i < n; i++) b.Units.Add(Data.AsSpan(BattleUnits + HeroRecord.Size * i, HeroRecord.Size).ToArray());
         for (int k = 0; k < 32; k++) if (Data[BattleChests + k] == 1) b.Chests.Add(k);
         if (_shared.TryGetValue("battle", out var pool)) b.Shared.AddRange(pool);
+        b.SavedAt = StampAt(BattleStamp);
         return b;
     }
 }
@@ -233,6 +257,9 @@ public sealed class SaveFile
 public sealed class BattleRecord
 {
     public int Scene, Turn, Gold, ViewX, ViewY, CursorX, CursorY;
+
+    /// <summary>저장한 일시 — 적기 전(w-211) 기록이나 원작 기록이면 null.</summary>
+    public DateTime? SavedAt;
 
     /// <summary>장면 정보(FDFIELD 3n+1) — 원작은 실행 중 바뀐 값(상자 내용 · 사건 줄)까지 담는다.</summary>
     public byte[] Info = [];
@@ -263,6 +290,9 @@ public sealed class Campaign
     public readonly List<byte[]> Party = new();
     public int Gold;
     public int NextScene;
+
+    /// <summary>읽어 온 마을 기록이 저장된 일시 — 적기 전(w-211) 기록이나 원작 기록이면 null.</summary>
+    public DateTime? SavedAt;
 
     /// <summary>공통 가방(리메이크 모드, w-114) — 소모품 물건 번호들, 칸 제한 없음.</summary>
     public readonly List<int> Shared = new();

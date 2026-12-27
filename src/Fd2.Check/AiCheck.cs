@@ -112,8 +112,8 @@ internal static class AiCheck
         Battle.LevelCap = keep;
 
         var f = SaveFile.New();
-        for (int k = 0; k < SaveFile.Slots; k++) f.WriteSlot(k, new Campaign { NextScene = k + 1, Gold = 100 * k });
-        f.WriteBattle(new BattleRecord { Scene = 6, Turn = 3 });
+        for (int k = 0; k < SaveFile.Slots; k++) f.WriteSlot(k, new Campaign { NextScene = k + 1, Gold = 100 * k }, null);
+        f.WriteBattle(new BattleRecord { Scene = 6, Turn = 3 }, null);
         f.ClearSlot(1);
         f = SaveFile.FromBytes(f.ToBytes(), f.SharedJson)!;
         Seq("기록 2 만 지움 — 남은 장면", Enumerable.Range(0, 4).Select(k => f.SlotScene(k) ?? -1), [1, -1, 3, 4]);

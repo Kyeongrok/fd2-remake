@@ -92,7 +92,7 @@ internal sealed partial class GameWindow
         if (InBattle) { _bs = BattleState.None; ClearSelection(); SetMusic(-1); }   // 전투 곡을 끈다
         _screen = Screen.Title;
         _titleIndex = 0;
-        _continueOpen = _setupOpen = _loadFromGame = false;   // Setup 창은 GameWindow.Setup.cs
+        _continueOpen = _setupOpen = _loadFromGame = _loadTownOnly = false;   // Setup 창은 GameWindow.Setup.cs
         _hasSaves = null;
         _titleBack ??= TitleImage();
     }
@@ -373,7 +373,7 @@ internal sealed partial class GameWindow
         if (_continueDirty)   // 코드로 받은 기록(w-171) · 지운 기록
         {
             _continueDirty = false;
-            _continueList = ContinueSlots();
+            _continueList = LoadList();
             if (_continueList.Count == 0) _shareMode = false;
         }
         var items = TitleItems;

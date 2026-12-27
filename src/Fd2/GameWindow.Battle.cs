@@ -2666,22 +2666,26 @@ internal sealed partial class GameWindow
             double ui = _clientW / 390.0;
             int barY = VersionLabelBottom, barH = (int)(60 * ui), tabH = (int)(48 * ui);
             FillRect(0, 0, _clientW, _clientH, 0xFF141A33);
-            FillRect(0, barY, _clientW, barH, 0xFF1C2850);
-            FillRect(0, barY + barH, _clientW, Math.Max(2, (int)(2 * ui)), 0xFFC8A040);
-            var place = Text.Render(_partyGear ? "파티" : _townSpot switch { 0 => "주점", 1 => "무기점", 3 => "도구점", 4 => "교회", 5 => "비밀상점", _ => "마을" }, (int)(18 * ui), 0xFFEEF0FF);
-            var money = Text.Render($"소지금 {_campaign?.Gold ?? 0:N0}원", (int)(18 * ui), 0xFFE8C870);
-            int textY = barY + (barH - place.H) / 2;
-            int placeX = (int)(16 * ui);
-            if (!_partyGear && KeeperFace(_townSpot) is int keeper and >= 0 && FaceImage(keeper, (int)(52 * ui)) is { } kf)
+            if (GearHead) top = barY;
+            else
             {
-                // 건물 주인 얼굴 — 어느 건물인지 한눈에(사용자 요청)
-                placeX = (int)(8 * ui);
-                DrawText(kf, placeX, barY + (barH - kf.H) / 2);
-                placeX += kf.W + (int)(2 * ui);
+                FillRect(0, barY, _clientW, barH, 0xFF1C2850);
+                FillRect(0, barY + barH, _clientW, Math.Max(2, (int)(2 * ui)), 0xFFC8A040);
+                var place = Text.Render(_partyGear ? "파티" : _townSpot switch { 0 => "주점", 1 => "무기점", 3 => "도구점", 4 => "교회", 5 => "비밀상점", _ => "마을" }, (int)(18 * ui), 0xFFEEF0FF);
+                var money = Text.Render($"소지금 {_campaign?.Gold ?? 0:N0}원", (int)(18 * ui), 0xFFE8C870);
+                int textY = barY + (barH - place.H) / 2;
+                int placeX = (int)(16 * ui);
+                if (!_partyGear && KeeperFace(_townSpot) is int keeper and >= 0 && FaceImage(keeper, (int)(52 * ui)) is { } kf)
+                {
+                    // 건물 주인 얼굴 — 어느 건물인지 한눈에(사용자 요청)
+                    placeX = (int)(8 * ui);
+                    DrawText(kf, placeX, barY + (barH - kf.H) / 2);
+                    placeX += kf.W + (int)(2 * ui);
+                }
+                DrawText(place, placeX, textY);
+                DrawText(money, placeX + (int)(16 * ui) + place.W, textY);
+                top = barY + barH + Math.Max(2, (int)(2 * ui));
             }
-            DrawText(place, placeX, textY);
-            DrawText(money, placeX + (int)(16 * ui) + place.W, textY);
-            top = barY + barH + Math.Max(2, (int)(2 * ui));
             _shopTabRects.Clear();
             if (_shopTab >= 0)
             {
@@ -2717,7 +2721,7 @@ internal sealed partial class GameWindow
             if (_menuFace >= 0 && _stage == MenuStage.Town && Face(_menuFace) is { Count: > 0 } mf0)
             {
                 var (_, fw0, fh0) = mf0[0];
-                top += fh0 * Math.Max(1, Math.Min(_clientW / 4 / Math.Max(1, fw0), Math.Max(_clientH / 5, 1) / Math.Max(1, fh0))) + 16;
+                top += fh0 * MenuFaceScale(fw0, fh0) + 16;
             }
         }
         if (MemberGrid) { DrawMemberGrid(top, bottom); return; }
@@ -2771,7 +2775,7 @@ internal sealed partial class GameWindow
         {
             // 목록 주인 얼굴 — 세로는 목록 위, 위가 모자라면(가로) 목록 왼쪽
             var (fp, fw, fh) = mf[0];
-            int fs2 = Math.Max(1, Math.Min(_clientW / 4 / Math.Max(1, fw), Math.Max(_clientH / 5, 1) / Math.Max(1, fh)));
+            int fs2 = MenuFaceScale(fw, fh);
             int dw = fw * fs2, dh = fh * fs2, fx = x + 8, fy = y - dh - 8;
             if (fy < 8) (fx, fy) = (Math.Max(4, x - dw - 8), y);
             FillRect(fx - 4, fy - 4, dw + 8, dh + 8, 0xE0101830);

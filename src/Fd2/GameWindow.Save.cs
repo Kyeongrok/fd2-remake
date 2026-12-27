@@ -133,11 +133,12 @@ internal sealed partial class GameWindow
         return SaveFile.Load(path).ReadSlot(slot);
     }
 
-    private void WriteTownSlot(int k, Campaign c)
+    private void WriteTownSlot(int k, Campaign c, DateTime? when = null)
     {
         var (path, slot) = TownSlotAt(k);
         var save = SaveFile.Load(path);
-        save.WriteSlot(slot, c);
+        if (File.Exists(path)) save.KeepBattleTime(File.GetLastWriteTime(path));   // 첫 파일에는 전황 1 도 들었다 — 파일 시각이 바뀌기 전에
+        save.WriteSlot(slot, c, when ?? DateTime.Now);
         save.Save(path);
         _hasSaves = null;
     }
@@ -194,21 +195,10 @@ internal sealed partial class GameWindow
 
     private static BattleRecord? ReadBattleAt(string path) => File.Exists(path) ? SaveFile.Load(path).ReadBattle() : null;
 
-    /// <summary>부를 수 있는 전황 — 손 기록 칸들, 그다음 자동저장(새것부터).</summary>
-    private List<(string Label, BattleRecord Rec)> BattleSaves()
-    {
-        var list = new List<(string, BattleRecord)>();
-        for (int k = 0; k < BattleSlots; k++)
-            if (ReadBattleAt(BattleSlotPath(false, k)) is { } b && b.Scene < _sceneCount)
-                list.Add(($"전황 {k + 1} — {ChapterName(b.Scene)} {b.Turn}턴 · {SavedAt(BattleSlotPath(false, k))}", b));
-        var autos = Enumerable.Range(0, AutoSlots).Select(k => (k, b: ReadBattleAt(BattleSlotPath(true, k))))
-            .Where(x => x.b != null && x.b.Scene < _sceneCount).OrderByDescending(x => File.GetLastWriteTime(BattleSlotPath(true, x.k)));
-        foreach (var (k, b) in autos)
-            list.Add(($"자동 — {ChapterName(b!.Scene)} {b.Turn}턴 · {SavedAt(BattleSlotPath(true, k))}", b));
-        return list;
-    }
+    private static string When(DateTime at) => at.ToString("MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static string SavedAt(string path) => File.GetLastWriteTime(path).ToString("MM-dd HH:mm");
+    /// <summary>싸움 중 기록의 일시 — 기록에 적힌 것, 옛 기록이면 파일 시각.</summary>
+    private static DateTime BattleTime(BattleRecord b, string path) => b.SavedAt ?? File.GetLastWriteTime(path);
 
     /// <summary>전황 칸 고르기 — save 면 기록할 칸(덮어쓰면 묻는다), 아니면 부를 기록.</summary>
     private void OpenBattleSlots(bool save)
@@ -224,7 +214,7 @@ internal sealed partial class GameWindow
                 var b = ReadBattleAt(BattleSlotPath(false, k));
                 // 장 · 장 제목(원작 글 550 + 장면, 원작 글꼴) · 저장한 시간만(사용자 요청 w-153) —  자리에 장 제목 그림
                 bool has = b != null && b.Scene < _sceneCount;
-                string label = has ? $"{ChapterName(b!.Scene)}   {SavedAt(BattleSlotPath(false, k))}" : "빈 칸";
+                string label = has ? $"{ChapterName(b!.Scene)}   {When(BattleTime(b, BattleSlotPath(false, k)))}" : "빈 칸";
                 if (has && b!.Scene < 30) _menuGlyphs[_menu.Count] = 550 + b.Scene;
                 _menu.Add((label, () => AskSys(TxtAskSave, () => SaveBattleRecord(BattleSlotPath(false, slot))), default));
             }
@@ -271,7 +261,7 @@ internal sealed partial class GameWindow
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var save = SaveFile.Load(path);
-            save.WriteBattle(b);
+            save.WriteBattle(b, DateTime.Now);
             save.Save(path);
             _hasSaves = null;
             if (!quiet) SysBanner(TxtSaved, "전황을 기록했습니다", () => _bs = BattleState.Select);   // 원작 「전황기록완료」
@@ -330,31 +320,39 @@ internal sealed partial class GameWindow
         PlayBegin("load");   // 플레이 통계 — 불러온 판(w-93)
     }
 
-    /// <summary>이어 할 수 있는 슬롯 — 리메이크 기록 여덟, 그다음 원작 폴더의 기록 넷(있는 것만).</summary>
+    /// <summary>이어 할 수 있는 기록 — 리메이크 전황 · 자동 · 마을 기록을 새것부터, 그다음 원작 폴더의 기록(있는 것만).</summary>
     private List<(string Label, Campaign Campaign)> ContinueSlots()
     {
-        var list = new List<(string, Campaign)>();
+        var list = new List<(string Label, Campaign Campaign, DateTime? At)>();
         _slotFiles.Clear();
-        void Add(string label, Campaign c, string file, int slot = -1) { list.Add((label, c)); _slotFiles[c] = (file, slot); }
+        void Add(string label, Campaign c, DateTime? at, string file, int slot = -1)
+        {
+            list.Add((at is { } t ? $"{label} · {When(t)}" : label, c, at));
+            _slotFiles[c] = (file, slot);
+        }
         // 카드 큰 글은 장(전황은 「3장」, 기록은 「3장 앞」), 아랫줄에 어느 칸인지 · 턴 · 동료 · 돈(사용자 요청 w-105)
-        for (int k = 0; k < BattleSlots; k++)
-            if (ReadBattleAt(BattleSlotPath(false, k)) is { } b && b.Scene < _sceneCount)
-                Add($"{ChapterName(b.Scene)} — 전황 {k + 1} · {b.Turn}턴 · {SavedAt(BattleSlotPath(false, k))}", BattleCampaign(b), BattleSlotPath(false, k));
-        var autos = Enumerable.Range(0, AutoSlots).Select(k => (k, b: ReadBattleAt(BattleSlotPath(true, k))))
-            .Where(x => x.b != null && x.b.Scene < _sceneCount).OrderByDescending(x => File.GetLastWriteTime(BattleSlotPath(true, x.k)));
-        foreach (var (k, b) in autos)
-            Add($"{ChapterName(b!.Scene)} — 자동 · {b.Turn}턴 · {SavedAt(BattleSlotPath(true, k))}", BattleCampaign(b), BattleSlotPath(true, k));
+        for (int k = 0; k < BattleSlots; k++) AddBattle(false, k, $"전황 {k + 1}");
+        for (int k = 0; k < AutoSlots; k++) AddBattle(true, k, "자동");
+        void AddBattle(bool auto, int k, string kind)
+        {
+            string path = BattleSlotPath(auto, k);
+            if (ReadBattleAt(path) is not { } b || b.Scene >= _sceneCount) return;
+            b.SavedAt = BattleTime(b, path);
+            Add($"{ChapterName(b.Scene)} — {kind} · {b.Turn}턴", BattleCampaign(b), b.SavedAt, path);
+        }
         for (int k = 0; k < TownSlots; k++)
             if (ReadTownSlot(k) is { } c && c.NextScene < _sceneCount)
-                Add($"{ChapterName(c.NextScene)} 앞 — 기록 {k + 1} · {SlotDetail(c)}", c, TownSlotAt(k).Path, TownSlotAt(k).Slot);
+                Add($"{ChapterName(c.NextScene)} 앞 — 기록 {k + 1} · {SlotDetail(c)}", c, c.SavedAt, TownSlotAt(k).Path, TownSlotAt(k).Slot);
+        // 새것부터(w-211) — 일시를 모르는 옛 마을 기록은 칸 차례로 그 뒤, 원작 기록은 맨 끝
+        list = list.OrderByDescending(x => x.At ?? DateTime.MinValue).ToList();
         if (File.Exists(OriginalSavePath))
         {
             var orig = SaveFile.Load(OriginalSavePath);
-            if (orig.ReadBattle() is { } ob && ob.Scene < _sceneCount) Add($"{ChapterName(ob.Scene)} — 원작 전황 · {ob.Turn}턴", BattleCampaign(ob), OriginalSavePath);
+            if (orig.ReadBattle() is { } ob && ob.Scene < _sceneCount) Add($"{ChapterName(ob.Scene)} — 원작 전황 · {ob.Turn}턴", BattleCampaign(ob), null, OriginalSavePath);
             for (int k = 0; k < SaveFile.Slots; k++)
-                if (orig.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 원작 기록 {k + 1} · {SlotDetail(c)}", c, OriginalSavePath, k);
+                if (orig.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 원작 기록 {k + 1} · {SlotDetail(c)}", c, null, OriginalSavePath, k);
         }
-        return list;
+        return list.Select(x => (x.Label, x.Campaign)).ToList();
     }
 
     private bool _continueOpen;
@@ -364,6 +362,20 @@ internal sealed partial class GameWindow
 
     /// <summary>싸움 중 「전황 부르기」 — 타이틀 Load 와 똑같은 불러오기 화면(전황 · 자동 · 기록 · 원작, 사용자 요청 w-105). 돌아가기면 싸움으로.</summary>
     private bool _loadFromGame;
+
+    /// <summary>주점 「불러오기」에서 열었나(w-210) — 싸움 중 기록(전황 · 자동 · 원작 전황)은 뺀다.</summary>
+    private bool _loadTownOnly;
+
+    /// <summary>불러오기 화면에 보일 기록.</summary>
+    private List<(string Label, Campaign Campaign)> LoadList() =>
+        _loadTownOnly ? ContinueSlots().Where(s => s.Campaign.Battle == null).ToList() : ContinueSlots();
+
+    /// <summary>주점의 불러오기 — 타이틀 Load 와 같은 화면, 돌아가기면 주점으로(w-210).</summary>
+    private void OpenTavernLoad()
+    {
+        _loadTownOnly = true;
+        OpenLoadFromGame();
+    }
 
     private void OpenLoadFromGame()
     {
@@ -384,6 +396,7 @@ internal sealed partial class GameWindow
         _continueOpen = false;
         _titleIndex = 0;
         if (_loadFromGame) { _loadFromGame = false; _screen = Screen.Game; }
+        if (_loadTownOnly) { _loadTownOnly = false; OpenTavern(); }
     }
 
     // ── 세이브 보내기(폰, 사용자 요청 w-169) — 불러오기 화면 아래 「세이브 보내기」를 누르고 카드를 고르면
@@ -462,7 +475,7 @@ internal sealed partial class GameWindow
     private void OpenContinue()
     {
         _shareMode = false;
-        _continueList = ContinueSlots();
+        _continueList = LoadList();
         _continueRow = 0;
         _loadTop = 0;
         _loadFollow = true;
@@ -479,7 +492,10 @@ internal sealed partial class GameWindow
 
     private void ContinueFrom(Campaign c)
     {
-        _loadFromGame = false;
+        _loadFromGame = _loadTownOnly = false;
+        // 마을에서 불렀으면 그 마을을 닫는다 — 마을 없는 장이면 바로 싸움이다
+        (_town, _townBack, _townTop, _townButtons) = (null, null, false, false);
+        _menuGlyphs.Clear(); _menuIcons.Clear();
         if (c.Battle is { } b) { LoadBattleRecord(b); return; }
         PlayEnd("quit");   // 싸움 중에 마을 기록을 부르면 하던 판은 그만둔 판으로
         _continueOpen = false;

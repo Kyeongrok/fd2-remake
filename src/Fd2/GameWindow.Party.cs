@@ -31,7 +31,7 @@ internal sealed partial class GameWindow
     private void OpenParty()
     {
         _partyTab = false;   // 상점 탭으로 열었으면 부른 쪽이 켠다
-        _party = PartyMembers();
+        _party = GroupParty(PartyMembers());
         if (_party.Count == 0) return;
         PlaySfx(Sound.UiBank, Sound.Menu);
         (_partyOpen, _partyIndex, _partyDrag) = (true, 0, null);
@@ -49,7 +49,7 @@ internal sealed partial class GameWindow
     /// <summary>그 동료의 자세히 창(능력 · 상태 · 물건 · 마법)을 바로 연다 — 행동을 마친 아군을 한 번 더 눌렀을 때(w-121).</summary>
     private bool OpenPartyDetailOf(Unit u)
     {
-        var party = PartyMembers();
+        var party = GroupParty(PartyMembers());
         int i = party.IndexOf(u);
         if (i < 0) return false;
         _party = party;
@@ -143,6 +143,68 @@ internal sealed partial class GameWindow
         return list;
     }
 
+    /// <summary>파티 창의 직업 묶음(w-207) — 전직하면 바뀌는 직업도 처음 직업의 묶음에(검성 · 영웅은 검사). 차례대로 보인다.</summary>
+    private static readonly (string Name, int[] Classes)[] PartyGroups =
+    [
+        ("검사", [1, 9, 15, 17, 23]), ("전사", [2, 10, 18]), ("무사", [8, 16, 24]), ("도적", [7]), ("기사", [3, 11, 19, 25]),
+        ("궁병", [4, 12, 20]), ("마법사", [5, 13, 21]), ("승려", [6, 14, 22]),
+    ];
+
+    /// <summary>그 사람의 묶음 이름 — 컴퓨터 아군은 따로 맨 뒤에.</summary>
+    private static string PartyGroupOf(Unit u) =>
+        u.Ai ? "컴퓨터 아군" : PartyGroups.FirstOrDefault(g => g.Classes.Contains(u.Class)).Name ?? "기타";
+
+    /// <summary>묶음끼리 모은다 — 묶음 안에서는 원래 차례.</summary>
+    private static List<Unit> GroupParty(List<Unit> party) =>
+        party.OrderBy(u => u.Ai ? 100 : Array.FindIndex(PartyGroups, g => g.Classes.Contains(u.Class)) is >= 0 and var k ? k : 99).ToList();
+
+    /// <summary>사람마다 목록 안 자리 — 카드 줄 번호 · 칸 · 위 끝(점), 묶음 첫 줄이면 제목 줄의 위 끝(아니면 카드 위 끝과 같다).</summary>
+    private readonly List<(int Row, int Col, int Top, int Head)> _partySpots = new();
+
+    /// <summary>묶음 제목 줄들 — 위 끝(점) · 글.</summary>
+    private readonly List<(int Top, string Text)> _partyHeads = new();
+
+    private int _partyHeadH, _partyTotalH, _partyViewH = 1;
+
+    /// <summary>묶음마다 제목 한 줄, 그 밑에 카드를 _partyCols 칸씩 놓는다.</summary>
+    private void PlaceParty()
+    {
+        _partySpots.Clear();
+        _partyHeads.Clear();
+        int y = 0, row = -1, col = 0, head = 0;
+        string group = "";
+        for (int i = 0; i < _party.Count; i++)
+        {
+            string name = PartyGroupOf(_party[i]);
+            if (i == 0 || name != group)
+            {
+                if (i > 0) y += _partyCardH;
+                group = name;
+                head = y;
+                _partyHeads.Add((y, $"{name} {_party.Skip(i).TakeWhile(u => PartyGroupOf(u) == name).Count()}"));
+                y += _partyHeadH;
+                (row, col) = (row + 1, 0);
+            }
+            else if (++col >= _partyCols)
+            {
+                (row, col) = (row + 1, 0);
+                y += _partyCardH;
+                head = y;
+            }
+            _partySpots.Add((row, col, y, head));
+        }
+        _partyTotalH = y + _partyCardH;
+    }
+
+    /// <summary>카드 줄을 steps 만큼 아래로(음수면 위로) 옮긴 사람 — 같은 칸, 그 줄이 짧으면 줄 끝. 끝을 넘으면 첫 줄 · 끝 줄.</summary>
+    private int PartyRowStep(int steps)
+    {
+        PlaceParty();
+        var now = _partySpots[Math.Clamp(_partyIndex, 0, _partySpots.Count - 1)];
+        int row = Math.Clamp(now.Row + steps, 0, _partySpots[^1].Row);
+        return _partySpots.FindLastIndex(p => p.Row == row && p.Col <= now.Col);
+    }
+
     /// <summary>파티 창이 연 동안 받는 키. 먹었으면 참.</summary>
     private bool PartyKey(int vk)
     {
@@ -164,12 +226,12 @@ internal sealed partial class GameWindow
         }
         switch (vk)
         {
-            case Win32.VK_UP: PartySelect(_partyIndex == 0 ? n - 1 : Math.Max(0, _partyIndex - _partyCols)); break;
-            case Win32.VK_DOWN: PartySelect(_partyIndex == n - 1 ? 0 : Math.Min(n - 1, _partyIndex + _partyCols)); break;
+            case Win32.VK_UP: PartySelect(_partyIndex == 0 ? n - 1 : PartyRowStep(-1)); break;
+            case Win32.VK_DOWN: PartySelect(_partyIndex == n - 1 ? 0 : PartyRowStep(1) is var to && to != _partyIndex ? to : n - 1); break;
             case Win32.VK_LEFT when _partyCols > 1: PartySelect(_partyIndex - 1); break;
             case Win32.VK_RIGHT when _partyCols > 1: PartySelect(_partyIndex + 1); break;
-            case Win32.VK_PRIOR: PartySelect(Math.Max(0, _partyIndex - _partyVisible * _partyCols)); break;
-            case Win32.VK_NEXT: PartySelect(Math.Min(n - 1, _partyIndex + _partyVisible * _partyCols)); break;
+            case Win32.VK_PRIOR: PartySelect(PartyRowStep(-_partyVisible)); break;
+            case Win32.VK_NEXT: PartySelect(PartyRowStep(_partyVisible)); break;
             case Win32.VK_RETURN or Win32.VK_SPACE when PartyGearOn: PartyGear(_partyIndex); break;
             case Win32.VK_RETURN or Win32.VK_SPACE: PartyDetail(_partyIndex); break;   // 자세히(물건 · 마법, 제보 w-95)
             case Win32.VK_ESCAPE: CloseParty(); break;
@@ -187,7 +249,9 @@ internal sealed partial class GameWindow
         _partyIndex = Math.Clamp(i, 0, Math.Max(0, _party.Count - 1));
         // 고른 카드가 다 보이게 점 단위로 맞춘다
         _partyVel = 0;
-        double top = _partyIndex / _partyCols * _partyCardH, bottom = top + _partyCardH, view = _partyVisible * (double)_partyCardH;
+        PlaceParty();
+        if (_partySpots.Count == 0) return;
+        double top = _partySpots[_partyIndex].Head, bottom = _partySpots[_partyIndex].Top + _partyCardH, view = _partyViewH;   // 묶음 첫 줄이면 제목까지
         if (top < _partyScroll) _partyScroll = top;
         else if (bottom > _partyScroll + view) _partyScroll = bottom - view;
     }
@@ -239,7 +303,7 @@ internal sealed partial class GameWindow
     {
         if (sideways && !_notesOpen && !_partyOpen && !_volumeOpen && !_setupOpen) { WheelMap(notches, true); return; }
         if (_notesOpen) NotesScroll(-notches * _notesStep * 3);
-        else if (_partyOpen) PartySelect(_partyIndex - notches * _partyCols);
+        else if (_partyOpen) PartySelect(PartyRowStep(-notches));
         else if (_volumeOpen) VolumeStep(notches * 5);
         else if (_setupOpen) SetupWheel(notches);
         else if (MenuWheel(notches)) { }
@@ -323,7 +387,6 @@ internal sealed partial class GameWindow
         var hint = Text.Render((PartyGearOn ? "동료를 누르면 장비를 바꿉니다 · 창 밖을 누르면 닫기" : narrow ? "눌러 자세히 · 끌어 넘기기 · 창 밖을 누르면 닫기" : TouchUi ? "줄을 누르면 자세히(물건 · 마법) · 끌어 넘기기 · 창 밖을 누르면 닫기"
                                        : $"↑↓ · 휠 고르기 · 누르기 · Enter 자세히(물건 · 마법) · {KeyBindings.KeyName(_keyMap[KeyAction.Party])} · Esc 닫기") + " · 초록 숫자 = 파티 최고", small, 0xFF9098A8, bold: false);
         _partyCols = narrow ? 2 : 1;
-        int rows = (_party.Count + _partyCols - 1) / _partyCols;
         int cellW = (_clientW - 6) / 2;   // 세로 화면의 한 칸
         if (narrow && hint.W > _clientW - 60) hint = Text.Render(PartyGearOn ? "누르면 장비 바꾸기 · 끌어 넘기기 · 초록 = 파티 최고" : "눌러 자세히 · 끌어 넘기기 · 초록 = 파티 최고", small * 5 / 6, 0xFF9098A8, bold: false);
         if (narrow) small = Math.Max(12, cellW / 14);   // 두 칸에 꽉 차게(사용자 요청)
@@ -339,6 +402,8 @@ internal sealed partial class GameWindow
         int faceCol = faceOf.Where(f => f != null).Select(f => f!.Value.W * faceS).DefaultIfEmpty(0).Max();
         int faceH = faceOf.Where(f => f != null).Select(f => f!.Value.H * faceS).DefaultIfEmpty(0).Max();
         _partyCardH = (narrow ? textH : Math.Max(textH, faceH)) + 12;
+        _partyHeadH = lineH + 8;
+        PlaceParty();
 
         // 능력마다 파티에서 가장 높은 값 — 그 숫자는 초록으로(한눈에 비교, w-140). 모두 같으면 안 칠한다
         int? Top(Func<Unit, int> f) { var v = _party.Select(f).ToList(); return v.Count > 1 && v.Max() != v.Min() ? v.Max() : null; }
@@ -392,10 +457,10 @@ internal sealed partial class GameWindow
         int textW = Math.Max(barsW, cards.Max(c => Math.Max(c.Head.W, Math.Max(c.Stats.W, c.Gear.W))));
         int w = narrow ? _clientW : Math.Min(_clientW - 20, Math.Max(Math.Max(title.W, hint.W) + 40, faceCol + textW + 56));
         int headH = title.H + hint.H + 22;
-        _partyVisible = Math.Max(1, Math.Min(rows, (_clientH - 20 - headH - 10) / _partyCardH));
+        _partyVisible = Math.Max(1, Math.Min(_partySpots[^1].Row + 1, (_clientH - 20 - headH - 10) / _partyCardH));
         // 목록 높이 — 다 들어가면 딱 맞게, 넘치면 화면 높이까지(카드가 반쯤 걸쳐도 된다)
-        int listH = Math.Min(rows * _partyCardH, Math.Max(_partyCardH, _clientH - 20 - headH - 10));
-        _partyMaxScroll = Math.Max(0, rows * _partyCardH - listH);
+        int listH = _partyViewH = Math.Min(_partyTotalH, Math.Max(_partyCardH, _clientH - 20 - headH - 10));
+        _partyMaxScroll = Math.Max(0, _partyTotalH - listH);
         // 손을 뗀 뒤 미끄러짐 — 점점 느려진다
         double now = _time, dts = Math.Clamp(now - _partyLastT, 0, 0.1);
         _partyLastT = now;
@@ -422,14 +487,21 @@ internal sealed partial class GameWindow
         var clip = (x, listY, x + w, listY + listH);
         (_clipTop, _clipBottom) = (listY, listY + listH);   // 반쯤 걸친 카드는 목록 칸 안에만
         _partyRectIdx.Clear();
-        int first = (int)(_partyScroll / _partyCardH);
-        int cy = listY - (int)_partyScroll + first * _partyCardH;
-        if (narrow)
+        int listTop = listY - (int)_partyScroll;
+        bool Seen(int top, int height) => top + height > listY && top < listY + listH;
+        foreach (var (at, text) in _partyHeads)
         {
-            for (int i = first * 2; i < _party.Count && listY - (int)_partyScroll + i / 2 * _partyCardH < listY + listH; i++) Cell(i, x + i % 2 * (cellW + 6), listY - (int)_partyScroll + i / 2 * _partyCardH);
+            if (!Seen(listTop + at, _partyHeadH)) continue;
+            int hx = narrow ? x : x + 8, hw = narrow ? w : w - 16;
+            FillRect(hx, listTop + at, hw, _partyHeadH - 4, 0xFF2A3560);
+            FillRect(hx, listTop + at, 4, _partyHeadH - 4, 0xFFC8A040);
+            DrawText(Text.Render(text, small, 0xFFFFE070), hx + 14, listTop + at + 2);
         }
-        else for (int i = first; i < _party.Count && cy < listY + listH; i++)
+        for (int i = 0; i < _party.Count; i++)
         {
+            int cy = listTop + _partySpots[i].Top;
+            if (!Seen(cy, _partyCardH)) continue;
+            if (narrow) { Cell(i, x + _partySpots[i].Col * (cellW + 6), cy); continue; }
             var u = _party[i];
             var c = cards[i];
             int ry0 = Math.Max(cy, listY), ry1 = Math.Min(cy + _partyCardH - 4, listY + listH);
@@ -454,7 +526,6 @@ internal sealed partial class GameWindow
             if (u.MaxMp > 0) Bar(Line("MP"), c.Mp, u.Mp, u.MaxMp, MpColor);
             DrawText(c.Stats, tx, ty + lineH * 2);
             DrawText(c.Gear, tx, ty + lineH * 3);
-            cy += _partyCardH;
         }
         (_clipTop, _clipBottom) = (0, int.MaxValue);
 

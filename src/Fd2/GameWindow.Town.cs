@@ -106,6 +106,13 @@ internal sealed partial class GameWindow
     /// <summary>목록 주인(<see cref="_menuFace"/>)의 지금 능력 — 세로 화면에서 얼굴 오른쪽에 보인다(사용자 요청).</summary>
     private Unit? _menuWho;
 
+    /// <summary>폰 세로 동료 장비 화면(사고파는 화면 말고) — 위 건물 띠를 빼고 얼굴 · 능력치를 크게(w-208).</summary>
+    private bool GearHead => TouchUi && _clientW < _clientH && InTownView && !_townTop && _menuWho != null && _shopTab < 0 && _sellCatTo == null;
+
+    /// <summary>목록 주인 얼굴을 몇 배로 그리나 — 화면 폭의 1/4, 장비 화면은 3/10 까지.</summary>
+    private int MenuFaceScale(int w, int h) =>
+        Math.Max(1, Math.Min((GearHead ? _clientW * 3 / 10 : _clientW / 4) / Math.Max(1, w), Math.Max(_clientH / 5, 1) / Math.Max(1, h)));
+
     private Unit? MemberOf(byte[] r) => PartyMembers().FirstOrDefault(m => m.NameId == HeroRecord.Id(r));
 
     /// <summary>목록 주인의 직업 · 레벨 · HP · MP · 능력을 높이 h 안에 네 줄로 — 폭을 넘으면 글을 줄인다.</summary>
@@ -115,7 +122,7 @@ internal sealed partial class GameWindow
         List<Text.Image> rows;
         do
         {
-            Text.Image One(string label, string v) => HJoin(Text.Render(label + " ", size, 0xFFA8B0D0, bold: false), Text.Render(v + "   ", size, 0xFFFFFFFF, bold: false));
+            Text.Image One(string label, string v) => HJoin(Text.Render(label + " ", size, 0xFFA8B0D0, bold: false), Text.Render(v + "  ", size, 0xFFFFFFFF, bold: GearHead));
             rows =
             [
                 HJoin(_menuWhoName && NameImage(Battle.NameLine(u), MenuNameScale(size), 0xFFFFE070) is { } nm ? HJoin(nm, Text.Render("  ", size, 0xFFFFFFFF)) : null, Text.Render(GameNames.Class(u.Class) + "   ", size, 0xFFFFE070, bold: false), One("Lv", $"{u.Level}")),
@@ -389,8 +396,11 @@ internal sealed partial class GameWindow
     {
         var items = _tables!.Items;
         var now = Town.Bag(r).Where(b => b.Equipped && b.Item < 128 == item < 128).Select(b => b.Item).ToList();
-        if (now.Contains(item)) return "지금과 같음";
-        if (MemberOf(r) is { } u)
+        var u = MemberOf(r);
+        // 바뀌는 것이 없어도 지금 값은 보인다(w-206) — 무기는 공격, 방어구는 방어
+        string same = u == null ? "지금과 같음" : item < 128 ? $"공격 {u.Atk}  지금과 같음" : $"방어 {u.Def}  지금과 같음";
+        if (now.Contains(item)) return same;
+        if (u != null)
         {
             var was = (u.Atk, u.Hit, u.Def, u.Evade);
             u.Bag.RemoveAll(b => b.Equipped && b.Item < 128 == item < 128);
@@ -398,7 +408,7 @@ internal sealed partial class GameWindow
             _battle.Recompute(u);
             var turns = new[] { ("공격", was.Atk, u.Atk), ("명중", was.Hit, u.Hit), ("방어", was.Def, u.Def), ("회피", was.Evade, u.Evade) }
                 .Where(s => s.Item2 != s.Item3).Select(s => $"{s.Item1} {s.Item2}→{s.Item3}").ToList();
-            return turns.Count == 0 ? "지금과 같음" : string.Join("  ", turns);
+            return turns.Count == 0 ? same : string.Join("  ", turns);
         }
         var a = items[item];
         int atk = a.Atk, hit = a.Hit, def = a.Def, eva = a.Evade;
@@ -1052,41 +1062,6 @@ internal sealed partial class GameWindow
             int slot = k;
             _menu.Add((SlotLabel(k), () => WriteSlot(slot, OpenTavern), default));
         }
-        _menu.Add(("돌아가기", OpenTavern, default));
-        EndTownMenu(1);
-    }
-
-    /// <summary>불러오기(sub_2986F) — 마을 앞 기록만(아니면 원작 글 479 「상점내 불러오기 안 됨」), 불러온 마을로.</summary>
-    private void OpenTavernLoad()
-    {
-        BeginTownMenu(OpenTavern);
-        _menu.Add(("어느 기록을 부르나", () => { }, default));
-        for (int k = 0; k < TownSlots; k++)
-        {
-            int slot = k;
-            _menu.Add((SlotLabel(k), () =>
-            {
-                if (ReadTownSlot(slot) is not { } loaded || loaded.NextScene >= _sceneCount) { PlaySfx(Sound.UiBank, 7); return; }
-                if (_tables?.HasTown(loaded.NextScene) != true) { PlaySfx(Sound.UiBank, 7); TownBanner("마을 안에서는 불러올 수 없는 기록입니다", OpenTavernLoad); return; }
-                _campaign = loaded;
-                _battle.Gold = loaded.Gold;
-                _shopAt = 1;
-                PlaySfx(Sound.UiBank, 5);
-                TownBanner($"기록 {slot + 1} 을 불러왔습니다", () => OpenTownMenu(0));
-            }, default));
-        }
-        // 싸움 중 기록 · 자동저장(사용자 요청) — 그 싸움으로 바로 간다
-        foreach (var (label, rec) in BattleSaves())
-            _menu.Add((label, () =>
-            {
-                _menuGlyphs.Clear(); _menuIcons.Clear();
-                _menu.Clear();
-                _townBack = null;
-                _townTop = _townButtons = false;
-                _shopAt = 1;
-                PlaySfx(Sound.UiBank, 5);
-                LoadBattleRecord(rec);
-            }, default));
         _menu.Add(("돌아가기", OpenTavern, default));
         EndTownMenu(1);
     }
