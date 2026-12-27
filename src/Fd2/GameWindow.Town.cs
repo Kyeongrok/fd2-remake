@@ -36,6 +36,8 @@ internal sealed partial class GameWindow
         _townTop = false;
         _menuFace = -1;
         _menu.Clear();
+        _menuFaces.Clear();
+        _menuWho = null;
         _menuGlyphs.Clear(); _menuIcons.Clear();
         _townBack = back;
         _townButtons = false;
@@ -61,6 +63,60 @@ internal sealed partial class GameWindow
     /// <summary>건물 안 목록 위에 보일 사람 얼굴(그림 번호) — -1 이면 없음. 목록이 그 사람 것일 때(사용자 요청).</summary>
     private int _menuFace = -1;
 
+    /// <summary>동료를 고르는 목록(장비 · 팔기 · 전직 · 부활 …)의 줄 앞에 보일 얼굴 — 메뉴 줄 번호 → 그림 번호(사용자 요청).</summary>
+    private readonly Dictionary<int, int> _menuFaces = new();
+
+    private readonly Dictionary<(int, int), Text.Image?> _faceImages = new();
+
+    /// <summary>메뉴 줄 i 의 얼굴을 높이 h 의 글 그림 꼴로 — 오른쪽에 여백 조금. 얼굴이 없는 줄이면 null.</summary>
+    private Text.Image? MenuFaceImage(int i, int h)
+    {
+        if (_stage != MenuStage.Town || h < 1 || !_menuFaces.TryGetValue(i, out int face)) return null;
+        if (_faceImages.TryGetValue((face, h), out var got)) return got;
+        if (Face(face) is not { Count: > 0 } f) return _faceImages[(face, h)] = null;
+        var (src, sw, sh) = f[0];
+        int dw = Math.Max(1, sw * h / sh), w = dw + Math.Max(6, h / 8);
+        var px = new uint[w * h];
+        const int N = 4;   // 점마다 4x4 군데를 섞는다 — 정수 배가 아니어도 얼굴이 들쭉날쭉하지 않게
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < dw; x++)
+            {
+                int n = 0, r = 0, g = 0, b = 0;
+                for (int k = 0; k < N * N; k++)
+                {
+                    uint p = src[(y * N + k / N) * sh / (h * N) * sw + (x * N + k % N) * sw / (dw * N)];
+                    if (p >> 24 == 0) continue;
+                    n++; r += (int)(p >> 16 & 255); g += (int)(p >> 8 & 255); b += (int)(p & 255);
+                }
+                if (n > 0) px[y * w + x] = (uint)(255 * n / (N * N)) << 24 | (uint)(r / n) << 16 | (uint)(g / n) << 8 | (uint)(b / n);
+            }
+        return _faceImages[(face, h)] = new Text.Image(px, w, h);
+    }
+
+    /// <summary>목록 주인(<see cref="_menuFace"/>)의 지금 능력 — 세로 화면에서 얼굴 오른쪽에 보인다(사용자 요청).</summary>
+    private Unit? _menuWho;
+
+    private Unit? MemberOf(byte[] r) => PartyMembers().FirstOrDefault(m => m.NameId == HeroRecord.Id(r));
+
+    /// <summary>목록 주인의 직업 · 레벨 · HP · MP · 능력을 높이 h 안에 네 줄로 — 폭을 넘으면 글을 줄인다.</summary>
+    private void DrawMenuWho(Unit u, int x, int y, int maxW, int h)
+    {
+        int size = Math.Max(12, h / 5);
+        List<Text.Image> rows;
+        do
+        {
+            Text.Image One(string label, string v) => HJoin(Text.Render(label + " ", size, 0xFFA8B0D0, bold: false), Text.Render(v + "   ", size, 0xFFFFFFFF, bold: false));
+            rows =
+            [
+                HJoin(Text.Render(GameNames.Class(u.Class) + "   ", size, 0xFFFFE070, bold: false), One("Lv", $"{u.Level}")),
+                HJoin(One("HP", $"{Math.Max(0, u.Hp)}/{u.MaxHp}"), u.MaxMp > 0 ? One("MP", $"{u.Mp}/{u.MaxMp}") : null),
+                HJoin(One("공격", $"{u.Atk}"), One("방어", $"{u.Def}"), One("명중", $"{u.Hit}")),
+                HJoin(One("회피", $"{u.Evade}"), One("속도", $"{u.Speed}"), One("이동", $"{u.Move}")),
+            ];
+        } while (rows.Max(r => r.W) > maxW && (size -= 2) >= 12);
+        for (int i = 0; i < rows.Count; i++) DrawText(rows[i], x, y + h * i / rows.Count + (h / rows.Count - rows[i].H) / 2);
+    }
+
     private int FaceOfRecord(byte[] r) => CharacterNames.SpriteOf(r[7], _icons.RoyalsMoved);
 
     private void EndTownMenu(int row)
@@ -77,13 +133,18 @@ internal sealed partial class GameWindow
         _bannerName = name;
     }
 
-    private string GoldLine(string what) => $"돈 {_campaign?.Gold ?? 0}원 — {what}";
+    /// <summary>목록 제목 — 소지금은 한 번만(사용자 요청): 폰 세로는 위 띠에 있으니 빼고, 띠가 없는 화면에서만 앞에 붙인다.</summary>
+    private string GoldLine(string what) => TouchUi && _clientW < _clientH ? what : $"소지금 {_campaign?.Gold ?? 0}원 — {what}";
+
+    /// <summary>사고판 알림 끝의 소지금 — 폰 세로는 위 띠에 있으니 뺀다.</summary>
+    private string GoldTail => TouchUi && _clientW < _clientH ? "" : $" — 소지금 {_campaign?.Gold ?? 0}원";
 
     /// <summary>마을 첫 메뉴 — 원작 건물 차례(주점 · 무기점 · 출구 · 도구점 · 교회), 이 마을에 있으면 비밀상점도(열쇠 없이 커서로, 사용자 요청). row = 건물 n5.</summary>
     private void OpenTownMenu() => OpenTownMenu(-1);
 
     private void OpenTownMenu(int building)
     {
+        _partyGear = false;
         if (_campaign is not { } c || _tables?.ShopFor(c.NextScene) is not { } shop) { OpenOverMenu(); return; }
         _enemyPhase = false;   // 적 차례에 끝난 싸움(지고 기록 부르기 · 반격으로 이기기) 뒤 마을에서 ESC · 메뉴 · 파티 단추가 안 보였다(버그 리포트 #28)
         c.DropEarlyJoiners();
@@ -177,6 +238,7 @@ internal sealed partial class GameWindow
     /// <summary>상점(sub_279BC) — 원작 네 단추: 사기 · 팔기 · 정보 · 장비. Esc 로 마을.</summary>
     private void OpenShopMenu(ShopInfo shop, int at, bool back = false)
     {
+        _partyGear = false;
         _shopAt = at;
         SetMusic(at == 3 ? MusicTools : MusicWeapons);
         var (name, goods) = ShopGoods(shop, at);
@@ -219,6 +281,7 @@ internal sealed partial class GameWindow
         if (_settings.SharedBag && _tables!.Items[item].Kind >= 32 && PoolItem(item)) { BuyToPool(item, price, Back); return; }
         BeginTownMenu(Back);
         _menuGlyphs[0] = 181 + item;
+        _menuIcons[0] = ItemIcon(item);
         _menu.Add(($"{price}원{(ItemEffect(item) is { Length: > 0 } fx ? " · " + fx : "")} — 누가 받나  ", () => { }, default));   // 고른 물건의 효과도(w-138)
         if (_settings.SharedBag && PoolItem(item)) _menu.Add(("공통 가방에 넣는다", () => BuyToPool(item, price, Back), default));   // 장비는 나중에 아무나
         foreach (int i in takers.Skip(page * TownPage).Take(TownPage))
@@ -226,6 +289,7 @@ internal sealed partial class GameWindow
             var r = c.Party[i];
             int n = Town.Bag(r).Count;
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             string label = _tables!.Items[item].Kind < 32 ? $"Lv{Town.Level(r),-3} 가방 {n}/8	{GearDiff(r, item)}" : $"Lv{Town.Level(r),-3} 가방 {n}/8  ";
             _menu.Add((label, () =>
             {
@@ -267,7 +331,7 @@ internal sealed partial class GameWindow
         _battle.Gold = c.Gold;
         PlaySfx(Sound.UiBank, 5);
         StartDeal();
-        TownBanner($" 공통 가방에 넣었습니다 — 돈 {c.Gold}원", back);
+        TownBanner($" 공통 가방에 넣었습니다{GoldTail}", back);
     }
 
     /// <summary>팔기 목록의 장비품(0) · 소모품(1) 쪽(w-186), 쪽마다 물건 수, 쪽 바꾸기(팔기 목록이 아니면 null). 폰 세로는 탭 줄, 그 밖은 목록 첫 줄.</summary>
@@ -324,7 +388,7 @@ internal sealed partial class GameWindow
                 _battle.Gold = c.Gold;
                 PlaySfx(Sound.UiBank, 5);
                 StartDeal();
-                TownBanner($" {sold}개 팔았습니다 +{t.SellPrice(id) * sold}원 — 남은 것 {Pool.Count(x => x == id)}개 · 돈 {c.Gold}원", () => { if (Pool.Count > 0) OpenSellPool(shop, page, cat); else Back(); });
+                TownBanner($" {sold}개 팔았습니다 +{t.SellPrice(id) * sold}원 — 남은 것 {Pool.Count(x => x == id)}개{GoldTail}", () => { if (Pool.Count > 0) OpenSellPool(shop, page, cat); else Back(); });
             }, Pool.Count(x => x == id)), default));
         }
         _menu.Add(("돌아가기", Back, default));
@@ -367,12 +431,14 @@ internal sealed partial class GameWindow
         if (takers.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner("현재 대원 중 장비 가능자 없음", Back); return; }
         BeginTownMenu(Back);
         _menuGlyphs[0] = 181 + item;
+        _menuIcons[0] = ItemIcon(item);
         _menu.Add(("누가 입나 — ", () => { }, default));
         foreach (int i in takers.Skip(sub * TownPage).Take(TownPage))
         {
             var r = c.Party[i];
             int who = i;
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"Lv{Town.Level(r),-3} 가방 {Town.Bag(r).Count}/8	{GearDiff(r, item)}", () =>
             {
                 if (!Pool.Contains(item)) return;
@@ -441,6 +507,7 @@ internal sealed partial class GameWindow
         if (_town is not { } t) return;
         BeginTownMenu(back);
         _menuGlyphs[0] = 181 + item;
+        _menuIcons[0] = ItemIcon(item);
         _menu.Add(("장비합니까? — ", () => { }, default));
         _menu.Add(("장비한다", () => Bought(t.Buy(member, item, true), member, back), default));
         _menu.Add(("가방에만 넣는다", () => Bought(t.Buy(member, item, false), member, back), default));
@@ -455,7 +522,7 @@ internal sealed partial class GameWindow
         if (res == TownResult.Ok) StartDeal();
         TownBanner(res switch
         {
-            TownResult.Ok => $" 샀습니다 — 돈 {_campaign?.Gold}원",
+            TownResult.Ok => $" 샀습니다{GoldTail}",
             TownResult.NoMoney => "돈이 모자랍니다",
             TownResult.BagFull => " 가방이 가득 찼습니다",
             _ => " 장비할 수 없습니다",
@@ -475,6 +542,7 @@ internal sealed partial class GameWindow
         {
             var r = c.Party[i];
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"Lv{Town.Level(r),-3} 가방 {Town.Bag(r).Count}/8  ", () => OpenSellItem(shop, page, i), default));
         }
         AddPager(c.Party.Count, page, p => OpenSellWho(shop, p));
@@ -491,6 +559,7 @@ internal sealed partial class GameWindow
         if (bag.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner(" 가방이 비었습니다", Back, HeroRecord.Id(r) + 1); return; }
         BeginTownMenu(Back);
         _menuFace = FaceOfRecord(r);
+        _menuWho = MemberOf(r);
         _menuGlyphs[0] = HeroRecord.Id(r) + 1;
         _menu.Add((GoldLine("팔 물건 — "), () => { }, default));
         var slots = SellCategory(Enumerable.Range(0, bag.Count).ToList(), k => bag[k].Item, cat, k => OpenSellItem(shop, page, member, k));
@@ -507,7 +576,7 @@ internal sealed partial class GameWindow
                 _battle.Gold = c.Gold;
                 PlaySfx(Sound.UiBank, 5);
                 StartDeal();
-                TownBanner($"1개 팔았습니다 +{gain}원 — 돈 {c.Gold}원", () => OpenSellItem(shop, page, member, cat));
+                TownBanner($"1개 팔았습니다 +{gain}원{GoldTail}", () => OpenSellItem(shop, page, member, cat));
             }), default));
         }
         _menu.Add(("돌아가기", Back, default));
@@ -519,6 +588,7 @@ internal sealed partial class GameWindow
     /// <summary>주점(sub_29300) — 원작 글 585 「도와드릴까요?」, 동료 보기(sub_29620) · 기록(sub_2968D) · 불러오기(sub_2986F) · 전장 이탈(글 415).</summary>
     private void OpenTavern()
     {
+        _partyGear = false;
         SetMusic(MusicTavern);
         BeginTownMenu(() => OpenTownMenu(0));
         _menu.Add(("동료 보기", OpenParty, default));
@@ -548,6 +618,7 @@ internal sealed partial class GameWindow
         {
             var r = c.Party[i];
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"Lv{Town.Level(r),-3} 가방 {Town.Bag(r).Count}/8  ", () => OpenGiveItem(page, i), default));
         }
         AddPager(c.Party.Count, page, OpenGiveFrom);
@@ -563,6 +634,7 @@ internal sealed partial class GameWindow
         if (bag.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner(" 건넬 물건이 없습니다", () => OpenGiveFrom(page), HeroRecord.Id(r) + 1); return; }
         BeginTownMenu(() => OpenGiveFrom(page));
         _menuFace = FaceOfRecord(r);
+        _menuWho = MemberOf(r);
         _menuGlyphs[0] = HeroRecord.Id(r) + 1;
         _menu.Add((GoldLine("물건 — "), () => { }, default));
         for (int k = 0; k < bag.Count; k++)
@@ -592,7 +664,9 @@ internal sealed partial class GameWindow
         void Back() => OpenGiveItem(page, member);
         BeginTownMenu(Back);
         _menuFace = FaceOfRecord(c.Party[member]);
+        _menuWho = MemberOf(c.Party[member]);
         _menuGlyphs[0] = 181 + item;
+        _menuIcons[0] = ItemIcon(item);
         _menu.Add(("어떻게 할까요 — ", () => { }, default));
         _menu.Add((on ? "벗는다" : "장비한다", () =>
         {
@@ -614,6 +688,7 @@ internal sealed partial class GameWindow
         void Back() => OpenGiveItem(page, member);
         BeginTownMenu(Back);
         _menuFace = FaceOfRecord(c.Party[member]);
+        _menuWho = MemberOf(c.Party[member]);
         _menuGlyphs[0] = 181 + item;
         _menuIcons[0] = ItemIcon(item);
         _menu.Add(($"{(ItemEffect(item) is { Length: > 0 } fx ? fx + " — " : "")}어떻게 할까요 — ", () => { }, default));
@@ -636,6 +711,7 @@ internal sealed partial class GameWindow
             var r = c.Party[i];
             int to = i;
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"Lv{Town.Level(r),-3} {UseStatLine(r, item)}", () =>
             {
                 string? text = use(to, back);
@@ -666,12 +742,14 @@ internal sealed partial class GameWindow
         int item = Town.Bag(c.Party[member])[slot].Item;
         BeginTownMenu(() => OpenGiveItem(fromPage, member));
         _menuGlyphs[0] = 181 + item;
+        _menuIcons[0] = ItemIcon(item);
         _menu.Add((GoldLine("누구에게 — "), () => { }, default));
         foreach (int i in Enumerable.Range(0, c.Party.Count).Where(i => i != member).Skip(page * TownPage).Take(TownPage))
         {
             var r = c.Party[i];
             int to = i;
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"Lv{Town.Level(r),-3} 가방 {Town.Bag(r).Count}/8  ", () =>
             {
                 var result = t.Give(member, slot, to);
@@ -691,16 +769,15 @@ internal sealed partial class GameWindow
         EndTownMenu(1);
     }
 
-    /// <summary>기록(sub_2968D) — 네 칸 가운데 하나에, 남긴 뒤 주점으로(원작 글 660 「저장완료」).</summary>
+    /// <summary>기록(sub_2968D) — 여덟 칸 가운데 하나에, 남긴 뒤 주점으로(원작 글 660 「저장완료」).</summary>
     private void OpenTavernSave()
     {
-        var save = SaveFile.Load(SavePath);
         BeginTownMenu(OpenTavern);
         _menu.Add(("어디에 기록하나", () => { }, default));
-        for (int k = 0; k < SaveFile.Slots; k++)
+        for (int k = 0; k < TownSlots; k++)
         {
             int slot = k;
-            _menu.Add((SlotLabel(save, k), () => WriteSlot(slot, OpenTavern), default));
+            _menu.Add((SlotLabel(k), () => WriteSlot(slot, OpenTavern), default));
         }
         _menu.Add(("돌아가기", OpenTavern, default));
         EndTownMenu(1);
@@ -709,15 +786,14 @@ internal sealed partial class GameWindow
     /// <summary>불러오기(sub_2986F) — 마을 앞 기록만(아니면 원작 글 479 「상점내 불러오기 안 됨」), 불러온 마을로.</summary>
     private void OpenTavernLoad()
     {
-        var save = SaveFile.Load(SavePath);
         BeginTownMenu(OpenTavern);
         _menu.Add(("어느 기록을 부르나", () => { }, default));
-        for (int k = 0; k < SaveFile.Slots; k++)
+        for (int k = 0; k < TownSlots; k++)
         {
             int slot = k;
-            _menu.Add((SlotLabel(save, k), () =>
+            _menu.Add((SlotLabel(k), () =>
             {
-                if (save.ReadSlot(slot) is not { } loaded || loaded.NextScene >= _sceneCount) { PlaySfx(Sound.UiBank, 7); return; }
+                if (ReadTownSlot(slot) is not { } loaded || loaded.NextScene >= _sceneCount) { PlaySfx(Sound.UiBank, 7); return; }
                 if (_tables?.HasTown(loaded.NextScene) != true) { PlaySfx(Sound.UiBank, 7); TownBanner("마을 안에서는 불러올 수 없는 기록입니다", OpenTavernLoad); return; }
                 _campaign = loaded;
                 _battle.Gold = loaded.Gold;
@@ -761,6 +837,7 @@ internal sealed partial class GameWindow
 
     private void OpenChurchMenu()
     {
+        _partyGear = false;
         SetMusic(MusicChurch);
         BeginTownMenu(() => OpenTownMenu(4));
         _menu.Add(("동료 보기", OpenParty, default));
@@ -783,12 +860,13 @@ internal sealed partial class GameWindow
             var r = c.Party[i];
             int name = HeroRecord.Id(r) + 1;
             _menuGlyphs[_menu.Count] = name;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"{t.ReviveCost(r),7}원  Lv{Town.Level(r),-3} ", () =>
             {
                 var res = t.Revive(i);
                 _battle.Gold = c.Gold;
                 PlaySfx(Sound.UiBank, res == TownResult.Ok ? 5 : 7);
-                if (res == TownResult.Ok) { StartDeal(); TownBanner($" 되살아났습니다 — 돈 {c.Gold}원", () => OpenRevive(0), name); }
+                if (res == TownResult.Ok) { StartDeal(); TownBanner($" 되살아났습니다{GoldTail}", () => OpenRevive(0), name); }
                 else TownBanner("돈이 모자랍니다", () => OpenRevive(page));
             }, default));
         }
@@ -809,6 +887,7 @@ internal sealed partial class GameWindow
         {
             var r = c.Party[i];
             _menuGlyphs[_menu.Count] = HeroRecord.Id(r) + 1;
+            _menuFaces[_menu.Count] = FaceOfRecord(r);
             _menu.Add(($"Lv{Town.Level(r),-3} ", () => AskClassChange(i, page), default));
         }
         AddPager(can.Count, page, OpenClassChange);
@@ -831,6 +910,7 @@ internal sealed partial class GameWindow
         if (item >= 0)
         {
             _menuGlyphs[2] = 181 + item;
+            _menuIcons[2] = ItemIcon(item);
             _menu.Add(("쓰는 물건 ", () => { }, default));
         }
         _menu.Add(("전직한다 (Lv 1 부터)", () =>

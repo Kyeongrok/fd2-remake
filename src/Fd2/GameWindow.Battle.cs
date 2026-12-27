@@ -2100,9 +2100,9 @@ internal sealed partial class GameWindow
             BattleState.Talk => TouchUi ? $"{ChapterName(_scene.Index)}  (누르면 다음 · 뒤로 대사 건너뛰기)" : $"{ChapterName(_scene.Index)}  (Enter · 클릭 다음 · Esc 대사 건너뛰기)",
             _ when _enemyPhase && _bs != BattleState.Over => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · {(_alliesPhase ? "컴퓨터 아군" : "적군")} 차례",
             BattleState.Over => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴",
-            _ when TouchUi => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · 아군 차례 · 돈 {_battle.Gold}" + (_settings.TouchHelp ? "   (누르기 고르기 · 길게 누르기/뒤로 물리기 · 빈 칸 누르면 턴 끝)" : ""),
-            _ when !_settings.ShowHelp => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · 아군 차례 · 돈 {_battle.Gold}",
-            _ => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · 아군 차례 · 돈 {_battle.Gold}   (방향키 커서 · Enter 결정 · Esc 물리기 · {KeyBindings.KeyName(_keyMap[KeyAction.Attack])} 공격 · " +
+            _ when TouchUi => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · 아군 차례 · 소지금 {_battle.Gold}" + (_settings.TouchHelp ? "   (누르기 고르기 · 길게 누르기/뒤로 물리기 · 빈 칸 누르면 턴 끝)" : ""),
+            _ when !_settings.ShowHelp => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · 아군 차례 · 소지금 {_battle.Gold}",
+            _ => $"{ChapterName(_scene.Index)} 전투 · {Turn}턴 · 아군 차례 · 소지금 {_battle.Gold}   (방향키 커서 · Enter 결정 · Esc 물리기 · {KeyBindings.KeyName(_keyMap[KeyAction.Attack])} 공격 · " +
                  $"{KeyBindings.KeyName(_keyMap[KeyAction.Wait])} 대기 · {KeyBindings.KeyName(_keyMap[KeyAction.System])} 턴 끝 · {KeyBindings.KeyName(_keyMap[KeyAction.KeyHelp])} 단축키)",
         };
         // 폰은 위 가운데 줄을 그리지 않는다(지도를 가리지 않게, 사용자 요청)
@@ -2624,7 +2624,7 @@ internal sealed partial class GameWindow
         {
             // 마을 첫 화면은 목록 없이 원작처럼 — 좌우 · 건물 누르기로 고른다(이름 상자가 고른 건물을 보인다, 사용자 요청). 돈만 왼쪽 위에
             (_menuBox, _menuFit) = (default, _menu.Count);
-            var gold = Text.Render($"돈 {_campaign?.Gold ?? 0}원", fs, 0xFFFFE070);
+            var gold = Text.Render($"소지금 {_campaign?.Gold ?? 0}원", fs, 0xFFFFE070);
             FillRect(8, 8, gold.W + 16, gold.H + 8, 0xA0000000);
             DrawText(gold, 16, 12);
             return;
@@ -2661,8 +2661,8 @@ internal sealed partial class GameWindow
             FillRect(0, 0, _clientW, _clientH, 0xFF141A33);
             FillRect(0, barY, _clientW, barH, 0xFF1C2850);
             FillRect(0, barY + barH, _clientW, Math.Max(2, (int)(2 * ui)), 0xFFC8A040);
-            var place = Text.Render(_townSpot switch { 0 => "주점", 1 => "무기점", 3 => "도구점", 4 => "교회", 5 => "비밀상점", _ => "마을" }, (int)(18 * ui), 0xFFEEF0FF);
-            var money = Text.Render($"{_campaign?.Gold ?? 0:N0}원", (int)(18 * ui), 0xFFE8C870);
+            var place = Text.Render(_partyGear ? "파티" : _townSpot switch { 0 => "주점", 1 => "무기점", 3 => "도구점", 4 => "교회", 5 => "비밀상점", _ => "마을" }, (int)(18 * ui), 0xFFEEF0FF);
+            var money = Text.Render($"소지금 {_campaign?.Gold ?? 0:N0}원", (int)(18 * ui), 0xFFE8C870);
             int textY = barY + (barH - place.H) / 2;
             DrawText(place, (int)(16 * ui), textY);
             DrawText(money, (int)(32 * ui) + place.W, textY);
@@ -2742,6 +2742,7 @@ internal sealed partial class GameWindow
             if (fy < 8) (fx, fy) = (Math.Max(4, x - dw - 8), y);
             FillRect(fx - 4, fy - 4, dw + 8, dh + 8, 0xE0101830);
             BlitFit(fp, fw, fh, fx, fy, dw, dh);
+            if (roomy && _menuWho is { } who) DrawMenuWho(who, fx + dw + 24, fy, _clientW - (fx + dw + 24) - 12, dh);
         }
         for (int i = 0; i < _menu.Count; i++)
         {
@@ -2819,8 +2820,17 @@ internal sealed partial class GameWindow
     {
         if (_stage is not (MenuStage.Ask or MenuStage.Deploy or MenuStage.Town or MenuStage.Item or MenuStage.Mobile) || !_menuGlyphs.TryGetValue(i, out int line) || NameImage(line, MenuNameScale(fs), 0xFFFFE070) is not { } g) return text;
         var parts = new List<Text.Image>();
-        if (_menuIcons.TryGetValue(i, out int icon) && IconImage(icon, Math.Max(text.H, g.H)) is { } ic) { parts.Add(ic); parts.Add(g); parts.Add(text); }
-        else { parts.Add(text); parts.Add(g); }
+        if (_menuIcons.TryGetValue(i, out int icon) && IconImage(icon, Math.Max(text.H, g.H)) is { } ic)
+        {
+            // 「누가 받나 — 」처럼 이름으로 이어지는 제목 줄은 글 · 그림 · 이름, 목록 줄은 그림 · 이름 · 글
+            if (_menu[i].Label.EndsWith(' ')) { parts.Add(text); parts.Add(ic); parts.Add(g); }
+            else { parts.Add(ic); parts.Add(g); parts.Add(text); }
+        }
+        else
+        {
+            if (MenuFaceImage(i, 2 * Math.Max(text.H, g.H)) is { } face) parts.Add(face);   // 동료 줄 — 왼쪽에 얼굴(사용자 요청)
+            parts.Add(text); parts.Add(g);
+        }
         int x = 0;
         return ComposeRow(parts.Select(p => { var at = (p, x); x += p.W; return at; }).ToList(), x);
     }
@@ -2834,9 +2844,9 @@ internal sealed partial class GameWindow
         {
             var cols = m.Label.Split('	');
             if (cols.Length != 2) return (Plain: MenuRow(m.Label, i, fs), Icon: (Text.Image?)null, Name: (Text.Image?)null, Price: (Text.Image?)null, Effect: (Text.Image?)null, Said: "");
-            var price = Text.Render(cols[0], fs, 0xFFFFFFFF);
+            var price = MemberText(cols[0], i, fs);
             var name = _menuGlyphs.TryGetValue(i, out int line) ? NameImage(line, MenuNameScale(fs), 0xFFFFE070) : null;
-            var icon = _menuIcons.TryGetValue(i, out int ic) ? IconImage(ic, Math.Max(price.H, name?.H ?? 0)) : null;
+            var icon = _menuIcons.TryGetValue(i, out int ic) ? IconImage(ic, Math.Max(price.H, name?.H ?? 0)) : MenuFaceImage(i, 2 * Math.Max(price.H, name?.H ?? 0));
             return (Plain: (Text.Image?)null, Icon: icon, Name: name, Price: price, Effect: cols[1].Length > 0 ? Text.Render(cols[1], fs, 0xFFFFFFFF) : null, Said: cols[1]);
         }).ToList();
         int gap = Math.Max(8, fs / 2), iconW = rows.Max(r => r.Icon?.W ?? 0), nameW = rows.Max(r => r.Name?.W ?? 0), priceW = rows.Max(r => r.Price?.W ?? 0);
@@ -2850,11 +2860,12 @@ internal sealed partial class GameWindow
             string longest = rows.MaxBy(r => r.Said.Length).Said;
             while (small > fs * 2 / 3 && Text.Render(longest, small, 0xFFFFFFFF).W > avail - iconW) small -= 2;
         }
-        return rows.Select(r =>
+        return rows.Select((r, i) =>
         {
             if (r.Plain is { } plain) return plain;
+            bool face = below && r.Effect != null && _stage == MenuStage.Town && _menuFaces.ContainsKey(i);   // 두 줄짜리 동료 줄 — 얼굴은 두 줄에 걸쳐(줄이 높아지지 않게)
             var parts = new List<(Text.Image, int)>();
-            if (r.Icon is { } ic) parts.Add((ic, 0));
+            if (r.Icon is { } ic && !face) parts.Add((ic, 0));
             if (r.Name is { } nm) parts.Add((nm, iconW));
             int priceX = below ? Math.Max(iconW + nameW + gap, avail - priceW) : iconW + nameW + gap;   // 아랫줄이면 값은 줄 오른쪽 끝에
             parts.Add((r.Price!, priceX + priceW - r.Price!.W));   // 값은 오른쪽 끝을 맞춘다
@@ -2862,7 +2873,8 @@ internal sealed partial class GameWindow
             if (below && r.Effect != null)
             {
                 var lines = Wrap(r.Said, small, Math.Max(small, avail - iconW)).Select(l => Text.Render(l, small, 0xFFC8D0E0)).ToList();
-                return StackRows(ComposeRow(parts, w), lines, iconW);
+                var stack = StackRows(ComposeRow(parts, w), lines, iconW);
+                return face && r.Icon is { } f ? ComposeRow([(stack, 0), (f, 0)], stack.W) : stack;
             }
             if (r.Effect is { } e) { parts.Add((e, w + gap)); w += gap + e.W; }
             return ComposeRow(parts, w);
@@ -2871,6 +2883,17 @@ internal sealed partial class GameWindow
 
     /// <summary>메뉴 줄 글이 쓸 수 있는 폭 — 화면 폭에서 ▶ 자리와 여백을 뺀 것.</summary>
     private int MenuAvail(int fs) => _clientW - 8 - Text.Render("▶", fs, 0xFFFFFFFF).W - 8 - 16;
+
+    /// <summary>메뉴 줄 글 — 동료 줄이면 「가방 3/8」의 「가방」을 배낭 그림으로(사용자 요청).</summary>
+    private Text.Image MemberText(string label, int i, int fs)
+    {
+        const string bag = "가방 ";
+        int at = _stage == MenuStage.Town && _menuFaces.ContainsKey(i) ? label.IndexOf(bag) : -1;
+        var after = Text.Render(at < 0 ? label : label[(at + bag.Length)..], fs, 0xFFFFFFFF);
+        if (at < 0 || IconImage(BagIcon, after.H) is not { } icon) return at < 0 ? after : Text.Render(label, fs, 0xFFFFFFFF);
+        var before = Text.Render(label[..at], fs, 0xFFFFFFFF);
+        return ComposeRow([(before, 0), (icon, before.W), (after, before.W + icon.W)], before.W + icon.W + after.W);
+    }
 
     /// <summary>글 한 줄 메뉴 — 화면 폭을 넘으면 줄을 나눈다(세로 화면 설정 메뉴가 잘렸다, 사용자 요청).</summary>
     private Text.Image MenuRow(string label, int i, int fs)
@@ -2884,8 +2907,15 @@ internal sealed partial class GameWindow
             int x = 0;
             return ComposeRow(parts.Select(p => { var a = (p, x); x += p.W; return a; }).ToList(), x);
         }
-        var row = WithGlyphs(Text.Render(label, fs, 0xFFFFFFFF), i, fs);
-        if (row.W <= MenuAvail(fs) || _menuGlyphs.ContainsKey(i)) return row;
+        var row = WithGlyphs(MemberText(label, i, fs), i, fs);
+        if (row.W <= MenuAvail(fs)) return row;
+        if (_menuGlyphs.TryGetValue(i, out int name))
+        {
+            // 원작 글꼴 이름이 붙은 줄이 넘치면 이름을 윗줄에, 글은 아랫줄로 — 「누가 받나」 뒤 물건 이름이 잘렸다
+            if (_menuFaces.ContainsKey(i) || NameImage(name, MenuNameScale(fs), 0xFFFFE070) is not { } top) return row;
+            if (_menuIcons.TryGetValue(i, out int icon) && IconImage(icon, top.H) is { } ic) top = ComposeRow([(ic, 0), (top, ic.W)], ic.W + top.W);
+            return StackRows(top, Wrap(label.TrimEnd(' ', '—'), fs, MenuAvail(fs)).Select(l => Text.Render(l, fs, 0xFFFFFFFF)).ToList(), 0);
+        }
         var lines = Wrap(label, fs, MenuAvail(fs)).Select(l => Text.Render(l, fs, 0xFFFFFFFF)).ToList();
         return lines.Count < 2 ? row : StackRows(lines[0], lines.GetRange(1, lines.Count - 1), 0);
     }
@@ -2933,6 +2963,38 @@ internal sealed partial class GameWindow
 
     private readonly Dictionary<(int, int), Text.Image?> _iconImages = new();
 
+    /// <summary>동료 가방 — 원작에는 없는 그림이라 단추와 같은 크기 · 색으로 그린 배낭(원작 주머니 그림은 소모품 표시다).</summary>
+    private const int BagIcon = -2;
+
+    private static (uint[] Px, int W, int H) BagArt()
+    {
+        // b 테두리 · 몸통, c 그늘, d 바탕, e 밝은 가장자리, a 투명 — 원작 단추 그림의 색
+        string[] rows =
+        [
+            "abbbbbbbbbbbbbbbbbbbbbba",
+            "bbccccccccccccccccccccbb",
+            "bcddddddddbbbedddddddccb",
+            "bddddddddbcddcedddddddcb",
+            "bddddddbbbbbbbbbedddddcb",
+            "bdddddbbbbbbbbbbbeddddcb",
+            "bdddddbbbbbbbbbbbeddddcb",
+            "bdddddbbbbbbbbbbbeddddcb",
+            "bdddddcbbbbbbbbbbcddddcb",
+            "bdddddbccccbbccccbddddcb",
+            "bdddddbbbbbccbbbbeddddcb",
+            "bddbbcbbccccccccbecbbdcb",
+            "bddbbcbbcbbbbbecbecbedcb",
+            "bddbbcbbcbbbbbecbecbedcb",
+            "bddbbcbbcbbbbbecbecbedcb",
+            "bddcbcbbccccccccbecbcdcb",
+            "bdddddcbbbbbbbbbbcddddcb",
+            "bddddddccccccccccdddddcb",
+            "bbdddddddddddddddddddcbb",
+            "abbbbbbbbbbbbbbbbbbbbbba",
+        ];
+        return (rows.SelectMany(r => r).Select(ch => ch switch { 'b' => 0xFFFFAA18u, 'c' => 0xFF041851u, 'd' => 0xFF28458Au, 'e' => 0xFFFFCF4Du, _ => 0u }).ToArray(), rows[0].Length, rows.Length);
+    }
+
     /// <summary>단추 그림을 줄 높이 h 에 맞춰(정수 배) 글 그림 꼴로 — 오른쪽에 여백 조금.</summary>
     private Text.Image? IconImage(int icon, int h)
     {
@@ -2944,7 +3006,7 @@ internal sealed partial class GameWindow
             catch (Exception e) when (e is IOException or IndexOutOfRangeException or ArgumentOutOfRangeException) { _buttons = null; }
         }
         if (_buttons is not { Count: > 3 * 10 + 2 } bank) return _iconImages[(icon, h)] = null;
-        var (src, w, sh) = bank.Frame(icon, red: false, 0);
+        var (src, w, sh) = icon == BagIcon ? BagArt() : bank.Frame(icon, red: false, 0);
         int s = Math.Max(1, (h + sh / 2) / Math.Max(1, sh)), gap = Math.Max(4, h / 4), W = w * s + gap;   // 줄 높이에 맞게 반올림
         var px = new uint[W * sh * s];
         for (int y = 0; y < sh * s; y++)

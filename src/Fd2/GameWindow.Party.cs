@@ -95,6 +95,9 @@ internal sealed partial class GameWindow
     /// <summary>마을 첫 화면 파티 창에서 온 장비 목록 — 물리면 첫 화면으로.</summary>
     private bool _partyFromTop;
 
+    /// <summary>파티 창에서 사람을 골라 온 장비 목록 — 위 띠에 건물 이름 대신 「파티」(사용자 제보). 건물 첫 메뉴로 돌아가면 풀린다.</summary>
+    private bool _partyGear;
+
     /// <summary>누른 줄(끌면 취소) — 뗄 때 장비로 간다.</summary>
     private int _partyTap = -1;
 
@@ -114,7 +117,7 @@ internal sealed partial class GameWindow
             OpenItemPick(u, ItemMode.Equip);
             return;
         }
-        _partyFromTop = _townTop;
+        (_partyFromTop, _partyGear) = (_townTop, true);
         int id = _party[i].NameId, member = _campaign!.Party.FindIndex(r => HeroRecord.Id(r) == id);
         CloseParty();
         if (member >= 0) OpenGiveItem(0, member);
@@ -264,7 +267,7 @@ internal sealed partial class GameWindow
         if (_partyDetail) { DrawPartyDetail(_party[Math.Clamp(_partyIndex, 0, _party.Count - 1)]); return; }
         int fs = Math.Max(14, 7 * HudZoom), small = Math.Max(12, fs * 5 / 6), g = Math.Max(1, fs / Font16.Size);
         int gold = InBattle ? _battle.Gold : _campaign?.Gold ?? 0;
-        var title = Text.Render($"파티 정보 — {_party.Count}명 · 돈 {gold}", fs, 0xFFFFE070);
+        var title = Text.Render($"파티 정보 — {_party.Count}명 · 소지금 {gold}", fs, 0xFFFFE070);
         bool narrow = _clientW < _clientH;   // 세로 화면 — 옆이 잘리지 않게 줄을 나눠 세로로 길게(사용자 요청)
         var hint = Text.Render((PartyGearOn ? "동료를 누르면 장비를 바꿉니다 · 창 밖을 누르면 닫기" : narrow ? "눌러 자세히 · 끌어 넘기기 · 창 밖을 누르면 닫기" : TouchUi ? "줄을 누르면 자세히(물건 · 마법) · 끌어 넘기기 · 창 밖을 누르면 닫기"
                                        : $"↑↓ · 휠 고르기 · 누르기 · Enter 자세히(물건 · 마법) · {KeyBindings.KeyName(_keyMap[KeyAction.Party])} · Esc 닫기") + " · 초록 숫자 = 파티 최고", small, 0xFF9098A8, bold: false);
@@ -292,10 +295,18 @@ internal sealed partial class GameWindow
             uint nameColor = down ? 0xFF808080 : u.Ai ? 0xFFA0F0A0 : 0xFF90E0FF;
             var name = NameImage(Battle.NameLine(u), g, nameColor) ?? Text.Render(CharacterNames.Of(u.Icon).Split('-')[0], fs, nameColor);
             string head = $"  {GameNames.Class(u.Class)}  Lv {u.Level}" + (u.Team == 2 ? $"  경험 {u.Exp}/{_battle.LevelUpExp}" : "  (컴퓨터 아군)");
-            string weapon = u.Bag.FirstOrDefault(b => b.Equipped && b.Item < 128) is { Equipped: true } w ? GameNames.Item(w.Item) : "-";
-            string armor = u.Bag.FirstOrDefault(b => b.Equipped && b.Item >= 128) is { Equipped: true } a ? GameNames.Item(a.Item) : "-";
+            // 장비 — 「무기 · 옷」 글 대신 칼 · 갑옷 그림, 이름 뒤에 무기는 공격력 · 옷은 방어력(사용자 요청)
+            Text.Image Gear(bool armor)
+            {
+                int id = u.Bag.Where(b => b.Equipped && b.Item >= 128 == armor).Select(b => b.Item).DefaultIfEmpty(-1).First();
+                var icon = IconImage(id >= 0 ? ItemIcon(id) : armor ? 10 : 0, lineH - 4) ?? Line(armor ? "옷 " : "무기 ");
+                if (id < 0) return HJoin(icon, Line("-"));
+                int v = _tables == null || id >= _tables.Items.Count ? 0 : armor ? _tables.Items[id].Def : _tables.Items[id].Atk;
+                return HJoin(icon, Line(GameNames.Item(id)), v != 0 ? Line($"  {v:+0;-0}", 0xFFFFE070) : null);
+            }
+            Text.Image weapon = Gear(false), armor = Gear(true);
             string status = down ? "쓰러짐" : string.Join(" ", Enumerable.Range(0, 6).Where(k => u.Status[k] > 0).Select(k => $"{Battle.StatusNames[k]}({u.Status[k]})"));
-            string headShort = $"  {GameNames.Class(u.Class)}  Lv {u.Level}", exp = u.Team == 2 ? $"경험 {u.Exp}/{_battle.LevelUpExp}" : "(컴퓨터 아군)";
+            string headShort = $"  {GameNames.Class(u.Class)}", exp = u.Team == 2 ? $"경험 {u.Exp}/{_battle.LevelUpExp}" : "(컴퓨터 아군)";
             // 원작 정보 창(sub_17FC0)처럼 오른 능력 숫자는 색을 바꾼다. 상태는 오른 것 노랑 · 독 · 마비 · 봉쇄 빨강
             const uint upC = 0xFFFFD040, badC = 0xFFFF9090;
             const uint topC = 0xFF60F080, lowC = 0xFFFF9848;
@@ -306,12 +317,12 @@ internal sealed partial class GameWindow
                     .Select(k => Line($"   {Battle.StatusNames[k]}({u.Status[k]})", k < 3 ? upC : badC)).ToArray());
             var atk = Stat("공격 ", u.Atk, u.Status[0] > 0, topAtk, u.Atk < lowAtk); var def = Stat("  방어 ", u.Def, u.Status[1] > 0, topDef);
             var hit = Stat("  명중 ", u.Hit, u.Status[2] > 0, topHit); var eva = Stat("  회피 ", u.Evade, u.Status[2] > 0, topEva);
-            return (Head: HJoin(name, Line(narrow ? headShort : head)), Exp: Line(exp),
+            return (Head: HJoin(name, Line(narrow ? headShort : head)), Level: Line($"Lv {u.Level}"), Exp: Line(exp),
                     Stats1: HJoin(atk, def, hit), Stats2: HJoin(Stat("회피 ", u.Evade, u.Status[2] > 0, topEva), spd),
-                    Weapon: Line($"무기 {weapon}"), Armor: HJoin(Line($"옷 {armor}"), StatusImg()),
+                    Weapon: weapon, Armor: HJoin(armor, StatusImg()),
                     Hp: Line($"{Math.Max(0, u.Hp)} / {u.MaxHp}"), Mp: Line($"{u.Mp} / {u.MaxMp}"), ExpNum: Line($"{u.Exp} / {_battle.LevelUpExp}"),
                     Stats: HJoin(atk, def, hit, eva, spd),
-                    Gear: HJoin(Line($"무기 {weapon}   옷 {armor}"), StatusImg()));
+                    Gear: HJoin(weapon, Line("   "), armor, StatusImg()));
         }).ToList();
 
         var hpL = Line("HP");
@@ -363,6 +374,8 @@ internal sealed partial class GameWindow
             FillRect(x + 8, cy, w - 16, _partyCardH - 4, i == _partyIndex ? 0xC0405090 : 0x60283048);
             if (faceOf[i] is { } f)
                 BlitFrame(f.Px, f.W, f.H, x + 16 + (faceCol - f.W * faceS) / 2, cy + (_partyCardH - 4 - f.H * faceS) / 2, faceS, false, 0, 0, clip);
+            // 세로는 얼굴 아래가 비어 레벨을 거기에(사용자 요청) — 가로는 얼굴이 카드를 꽉 채워 이름 줄에 둔다
+            if (narrow) DrawText(c.Level, x + 16 + (faceCol - c.Level.W) / 2, cy + (_partyCardH - 4 + faceH) / 2 + 4);
             int tx = x + 16 + faceCol + 16, ty = cy + (_partyCardH - 4 - textH) / 2 + 2;
             DrawText(c.Head, tx, ty);
             int bx = tx, barRow = narrow ? 2 : 1;

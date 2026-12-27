@@ -5,7 +5,7 @@ namespace Fd2;
 /// <summary>
 /// 장 이어가기와 기록(분석-세이브) — 원작 FD2.SAV 꼴 그대로 버전마다 %LOCALAPPDATA%\Fd2\saves\버전 이름\FD2.SAV 에 쓴다.
 /// 새 게임은 사울 · 유니 · 아래스 · 카일로 1장(장면 0)부터, 이기면 동료 표를 고쳐 다음 장면(32 → 31 → 0 → … → 30)으로.
-/// 이긴 뒤 원작의 마을처럼 마을 기록 슬롯 4개 가운데 하나에 기록할 수 있고, 타이틀의 「이어하기」가 슬롯을 읽는다.
+/// 이긴 뒤 원작의 마을처럼 마을 기록 칸 8개(원작 4 + 옆 파일 4) 가운데 하나에 기록할 수 있고, 타이틀의 「이어하기」가 슬롯을 읽는다.
 /// 원작 폴더의 FD2.SAV 슬롯도 읽어 온다(쓰지는 않는다).
 /// </summary>
 internal sealed partial class GameWindow
@@ -107,7 +107,7 @@ internal sealed partial class GameWindow
             if (c.NextScene < _sceneCount && c.NextScene <= Campaign.FinalScene)
             {
                 _menu.Add(($"다음 장으로 — {ChapterName(c.NextScene)}", PlayCampaign, default));
-                if (HasTown) _menu.Add(($"마을 — 주점 · 상점 · 교회 (돈 {c.Gold}원)", OpenTownMenu, default));
+                if (HasTown) _menu.Add(($"마을 — 주점 · 상점 · 교회 (소지금 {c.Gold}원)", OpenTownMenu, default));
                 _menu.Add(("기록하기", OpenSlotMenu, default));
             }
             else _menu.Add(("끝 — 이야기를 다 했습니다", ToTitle, default));
@@ -119,16 +119,38 @@ internal sealed partial class GameWindow
         _bs = BattleState.Menu;
     }
 
-    /// <summary>기록할 슬롯 고르기 — 원작 마을의 기록(sub_2968D)처럼 네 칸.</summary>
+    /// <summary>마을 기록 칸 수 — 원작 FD2.SAV 는 네 칸이 꽉 차서, 5번부터는 같은 꼴의 옆 파일(기록2.SAV)에 둔다.</summary>
+    private const int TownSlots = SaveFile.Slots * 2;
+
+    /// <summary>마을 기록 칸 k(0 ~ 7)가 든 파일과 그 파일 안의 칸.</summary>
+    private (string Path, int Slot) TownSlotAt(int k) => k < SaveFile.Slots
+        ? (SavePath, k)
+        : (Path.Combine(Path.GetDirectoryName(SavePath)!, $"기록{k / SaveFile.Slots + 1}.SAV"), k % SaveFile.Slots);
+
+    private Campaign? ReadTownSlot(int k)
+    {
+        var (path, slot) = TownSlotAt(k);
+        return SaveFile.Load(path).ReadSlot(slot);
+    }
+
+    private void WriteTownSlot(int k, Campaign c)
+    {
+        var (path, slot) = TownSlotAt(k);
+        var save = SaveFile.Load(path);
+        save.WriteSlot(slot, c);
+        save.Save(path);
+        _hasSaves = null;
+    }
+
+    /// <summary>기록할 칸 고르기 — 원작 마을의 기록(sub_2968D)처럼, 칸은 여덟.</summary>
     private void OpenSlotMenu()
     {
-        var save = SaveFile.Load(SavePath);
         _stage = MenuStage.Over;
         _menu.Clear();
-        for (int k = 0; k < SaveFile.Slots; k++)
+        for (int k = 0; k < TownSlots; k++)
         {
             int slot = k;
-            _menu.Add((SlotLabel(save, k), () => WriteSlot(slot), default));
+            _menu.Add((SlotLabel(k), () => WriteSlot(slot), default));
         }
         _menu.Add(("돌아가기", OpenOverMenu, default));
         _menuIndex = 0;
@@ -139,13 +161,10 @@ internal sealed partial class GameWindow
     {
         after ??= OpenOverMenu;
         if (_campaign is not { } c) return;
-        var save = SaveFile.Load(SavePath);
         c.Music = (byte)(_settings.Music ? 1 : 0);
-        save.WriteSlot(k, c);
         try
         {
-            save.Save(SavePath);
-            _hasSaves = null;
+            WriteTownSlot(k, c);
             ShowBanner($"기록 {k + 1} 에 남겼습니다", after, 0.9);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -156,8 +175,8 @@ internal sealed partial class GameWindow
 
     private static string SlotDetail(Campaign c) => $"동료 {c.Party.Count}명";   // 돈은 안 보인다(w-144)
 
-    private string SlotLabel(SaveFile save, int k) => save.ReadSlot(k) is { } c
-        ? $"{ChapterName(c.NextScene)} 앞 · 동료 {c.Party.Count}명 · 돈 {c.Gold}"
+    private string SlotLabel(int k) => ReadTownSlot(k) is { } c
+        ? $"{ChapterName(c.NextScene)} 앞 · 동료 {c.Party.Count}명 · 소지금 {c.Gold}"
         : "빈 칸";
 
     // ── 타이틀의 이어하기 ────────────────────────────────────────────────────
@@ -212,7 +231,7 @@ internal sealed partial class GameWindow
         }
         else
         {
-            // 전황 · 자동저장에 더해 마을 기록(기록 1~4)과 원작 기록도 — 타이틀 Load 와 같은 목록(사용자 요청)
+            // 전황 · 자동저장에 더해 마을 기록(기록 1~8)과 원작 기록도 — 타이틀 Load 와 같은 목록(사용자 요청)
             foreach (var (label, camp) in ContinueSlots())
                 _menu.Add((label, () => AskSys(TxtAskLoad, () => SysBanner(TxtWait, "기다리세요.", () => ContinueFrom(camp))), default));
         }
@@ -311,14 +330,13 @@ internal sealed partial class GameWindow
         PlayBegin("load");   // 플레이 통계 — 불러온 판(w-93)
     }
 
-    /// <summary>이어 할 수 있는 슬롯 — 리메이크 기록 넷, 그다음 원작 폴더의 기록 넷(있는 것만).</summary>
+    /// <summary>이어 할 수 있는 슬롯 — 리메이크 기록 여덟, 그다음 원작 폴더의 기록 넷(있는 것만).</summary>
     private List<(string Label, Campaign Campaign)> ContinueSlots()
     {
         var list = new List<(string, Campaign)>();
         _slotFiles.Clear();
         void Add(string label, Campaign c, string file, int slot = -1) { list.Add((label, c)); _slotFiles[c] = (file, slot); }
         // 카드 큰 글은 장(전황은 「3장」, 기록은 「3장 앞」), 아랫줄에 어느 칸인지 · 턴 · 동료 · 돈(사용자 요청 w-105)
-        var mine = SaveFile.Load(SavePath);
         for (int k = 0; k < BattleSlots; k++)
             if (ReadBattleAt(BattleSlotPath(false, k)) is { } b && b.Scene < _sceneCount)
                 Add($"{ChapterName(b.Scene)} — 전황 {k + 1} · {b.Turn}턴 · {SavedAt(BattleSlotPath(false, k))}", BattleCampaign(b), BattleSlotPath(false, k));
@@ -326,8 +344,9 @@ internal sealed partial class GameWindow
             .Where(x => x.b != null && x.b.Scene < _sceneCount).OrderByDescending(x => File.GetLastWriteTime(BattleSlotPath(true, x.k)));
         foreach (var (k, b) in autos)
             Add($"{ChapterName(b!.Scene)} — 자동 · {b.Turn}턴 · {SavedAt(BattleSlotPath(true, k))}", BattleCampaign(b), BattleSlotPath(true, k));
-        for (int k = 0; k < SaveFile.Slots; k++)
-            if (mine.ReadSlot(k) is { } c && c.NextScene < _sceneCount) Add($"{ChapterName(c.NextScene)} 앞 — 기록 {k + 1} · {SlotDetail(c)}", c, SavePath, k);
+        for (int k = 0; k < TownSlots; k++)
+            if (ReadTownSlot(k) is { } c && c.NextScene < _sceneCount)
+                Add($"{ChapterName(c.NextScene)} 앞 — 기록 {k + 1} · {SlotDetail(c)}", c, TownSlotAt(k).Path, TownSlotAt(k).Slot);
         if (File.Exists(OriginalSavePath))
         {
             var orig = SaveFile.Load(OriginalSavePath);

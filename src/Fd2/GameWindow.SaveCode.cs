@@ -152,19 +152,22 @@ internal sealed partial class GameWindow
     {
         if (_codeFull is not { } got) return;
         _codeFull = null;
-        var mine = SaveFile.Load(SavePath);
         var rows = got.IsBattle
             ? Enumerable.Range(0, BattleSlots).Select(k => ReadBattleAt(BattleSlotPath(false, k)) is { } b
                 ? $"전황 {k + 1} — {ChapterName(b.Scene)} {b.Turn}턴 · {SavedAt(BattleSlotPath(false, k))}" : $"전황 {k + 1} — 빈 칸")
-            : Enumerable.Range(0, SaveFile.Slots).Select(k => $"기록 {k + 1} — {(mine.ReadSlot(k) is { } c ? $"{ChapterName(c.NextScene)} 앞 · {SlotDetail(c)}" : "빈 칸")}");
+            : Enumerable.Range(0, TownSlots).Select(k => $"기록 {k + 1} — {(ReadTownSlot(k) is { } c ? $"{ChapterName(c.NextScene)} 앞 · {SlotDetail(c)}" : "빈 칸")}");
         AskChoice("빈 칸이 없습니다 — 덮어쓸 기록을 고르세요", rows.ToArray(), k =>
         {
             try
             {
-                string path = got.IsBattle ? BattleSlotPath(false, k) : SavePath;
-                var save = SaveFile.Load(path);
-                if (got.IsBattle) save.WriteBattle(got.File.ReadBattle()!); else save.WriteSlot(k, got.File.ReadSlot(0)!);
-                save.Save(path);
+                if (got.IsBattle)
+                {
+                    string path = BattleSlotPath(false, k);
+                    var save = SaveFile.Load(path);
+                    save.WriteBattle(got.File.ReadBattle()!);
+                    save.Save(path);
+                }
+                else WriteTownSlot(k, got.File.ReadSlot(0)!);
                 _hasSaves = null;
                 _continueDirty = true;
                 Toast($"받았습니다 — {(got.IsBattle ? "전황" : "기록")} {k + 1}");
@@ -190,17 +193,14 @@ internal sealed partial class GameWindow
         return "";
     }
 
-    /// <summary>받은 마을 기록을 빈 기록 칸(1 ~ 4)에.</summary>
+    /// <summary>받은 마을 기록을 빈 기록 칸(1 ~ 8)에.</summary>
     private string PutSlot(SaveFile got)
     {
         if (got.ReadSlot(0) is not { } c) return "";
-        var mine = SaveFile.Load(SavePath);
-        for (int k = 0; k < SaveFile.Slots; k++)
+        for (int k = 0; k < TownSlots; k++)
         {
-            if (mine.ReadSlot(k) != null) continue;
-            mine.WriteSlot(k, c);
-            mine.Save(SavePath);
-            _hasSaves = null;
+            if (ReadTownSlot(k) != null) continue;
+            WriteTownSlot(k, c);
             return $"기록 {k + 1}";
         }
         return "";
