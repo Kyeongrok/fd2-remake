@@ -749,11 +749,18 @@ internal sealed partial class GameWindow
             else if ((AskBoxOpen || _townButtons) && vk is Win32.VK_LEFT or Win32.VK_RIGHT) vk = vk == Win32.VK_LEFT ? Win32.VK_UP : Win32.VK_DOWN;   // YES · NO · 건물 네 단추는 좌우로
             else if (_sellQty is { } q && vk is Win32.VK_LEFT or Win32.VK_RIGHT) { q(vk == Win32.VK_LEFT ? -1 : +1); return true; }   // 팔 수량(w-168)
             else if (_sellCatTo is { } sc && vk is Win32.VK_LEFT or Win32.VK_RIGHT) { sc(vk == Win32.VK_LEFT ? 0 : 1); return true; }   // 팔기 장비품 · 소모품(w-186)
+            if (MemberGrid && vk is (Win32.VK_UP or Win32.VK_DOWN or Win32.VK_LEFT or Win32.VK_RIGHT))
+            {
+                _menuScrolledByDrag = false;
+                MemberGridKey(vk);
+                return true;
+            }
             if (vk is Win32.VK_UP or Win32.VK_DOWN) _menuScrolledByDrag = false;   // 키로 고르면 고른 줄이 보이게 다시 따라간다
             if (vk is Win32.VK_UP or Win32.VK_DOWN)
             {
                 int step = vk == Win32.VK_UP ? _menu.Count - 1 : 1;
                 _menuIndex = (_menuIndex + step) % _menu.Count;
+                for (int k = 0; k < _menu.Count && _menuHeads.Contains(_menuIndex); k++) _menuIndex = (_menuIndex + step) % _menu.Count;   // 제목 줄은 건너뛴다
                 if (townRow && _menuIndex == 0) _menuIndex = (_menuIndex + step) % _menu.Count;   // 0 번은 돈 줄 — 건물이 아니다
             }
             else if (confirm && _menuIndex < _menu.Count) _menu[_menuIndex].Do();
@@ -2665,8 +2672,16 @@ internal sealed partial class GameWindow
             var place = Text.Render(_partyGear ? "파티" : _townSpot switch { 0 => "주점", 1 => "무기점", 3 => "도구점", 4 => "교회", 5 => "비밀상점", _ => "마을" }, (int)(18 * ui), 0xFFEEF0FF);
             var money = Text.Render($"소지금 {_campaign?.Gold ?? 0:N0}원", (int)(18 * ui), 0xFFE8C870);
             int textY = barY + (barH - place.H) / 2;
-            DrawText(place, (int)(16 * ui), textY);
-            DrawText(money, (int)(32 * ui) + place.W, textY);
+            int placeX = (int)(16 * ui);
+            if (!_partyGear && KeeperFace(_townSpot) is int keeper and >= 0 && FaceImage(keeper, (int)(52 * ui)) is { } kf)
+            {
+                // 건물 주인 얼굴 — 어느 건물인지 한눈에(사용자 요청)
+                placeX = (int)(8 * ui);
+                DrawText(kf, placeX, barY + (barH - kf.H) / 2);
+                placeX += kf.W + (int)(2 * ui);
+            }
+            DrawText(place, placeX, textY);
+            DrawText(money, placeX + (int)(16 * ui) + place.W, textY);
             top = barY + barH + Math.Max(2, (int)(2 * ui));
             _shopTabRects.Clear();
             if (_shopTab >= 0)
@@ -2706,13 +2721,23 @@ internal sealed partial class GameWindow
                 top += fh0 * Math.Max(1, Math.Min(_clientW / 4 / Math.Max(1, fw0), Math.Max(_clientH / 5, 1) / Math.Max(1, fh0))) + 16;
             }
         }
+        if (MemberGrid) { DrawMemberGrid(top, bottom); return; }
         // ▶ 자리는 글 크기만큼 — 폰은 글이 커서 예전 16점 자리로는 ▶ 가 첫 글자를 덮었다(사용자 요청)
         var arrow = Text.Render("▶", fs, 0xFFFFE070);
         bool noArrow = InTownView && !_townTop;   // 상점 · 건물 안 목록은 고른 줄 바탕색으로 보인다 — ▶ 는 뺀다(w-134)
         int textX = noArrow ? 12 : arrow.W + 8;
+        foreach (int h in _menuHeads.Where(h => h < imgs.Count)) imgs[h] = Text.Render(_menu[h].Label, fs * 4 / 5, 0xFFE8C870);
         int w = imgs.Max(i => i.W) + textX + 16, rowH = imgs.Max(i => i.H) + pad;
         // 보이는 줄 수 — 다 안 들어가면 넘긴다(고른 줄이 보이게 따라가고, 끌거나 휠로 넘기면 그 자리에)
         int fit = Math.Max(1, (_clientH - top - bottom) / rowH);
+        int RowH(int i) => _menuHeads.Contains(i) ? Math.Min(rowH, imgs[i].H + pad / 2) : rowH;   // 제목 줄은 낮게
+        if (_menuHeads.Count > 0)
+        {
+            // 줄 높이가 달라 끝에서부터 들어가는 줄을 센다
+            int left = _clientH - top - bottom, from = _menu.Count;
+            while (from > 0 && left >= RowH(from - 1)) left -= RowH(--from);
+            fit = Math.Max(1, _menu.Count - from);
+        }
         (_menuRowH, _menuFit) = (rowH, fit);
         var sig = (_stage, _menu.Count, _menu[0].Label);
         if (sig != _menuSig) (_menuSig, _menuScroll, _menuScrolledByDrag) = (sig, 0, false);   // 새 메뉴 — 처음부터
@@ -2727,13 +2752,22 @@ internal sealed partial class GameWindow
             _menuScroll = Math.Clamp(_menuScroll, 0, _menu.Count - fit);
         }
         int shown = Math.Min(fit, _menu.Count);
+        int CountFrom(int s) { int n = 0, left = _clientH - top - bottom; while (s + n < _menu.Count && left >= RowH(s + n)) left -= RowH(s + n++); return Math.Max(1, n); }
+        if (_menuHeads.Count > 0)
+        {
+            shown = CountFrom(_menuScroll);
+            while (!_menuScrolledByDrag && _menuIndex >= _menuScroll + shown && _menuScroll < _menu.Count - fit) shown = CountFrom(++_menuScroll);
+            if (!_menuScrolledByDrag && _menuScroll > 0 && _menuIndex == _menuScroll && _menuHeads.Contains(_menuScroll - 1)) shown = CountFrom(--_menuScroll);   // 제목도 함께 보이게
+        }
+        int listH = Enumerable.Range(_menuScroll, shown).Sum(RowH);
         // 왼쪽도 화면 안으로 — 커서 칸이 화면 왼쪽 밖이면 sx 가 음수라 메뉴가 통째로 화면 왼쪽 밖에 그려졌다(버그 리포트 #14)
-        int x = Math.Max(4, Math.Min(sx + cell + 6, _clientW - w - 4)), y = Math.Max(4, Math.Min(sy, _clientH - rowH * shown - 4));
+        int x = Math.Max(4, Math.Min(sx + cell + 6, _clientW - w - 4)), y = Math.Max(4, Math.Min(sy, _clientH - listH - 4));
         // 출전 편성(동료가 16명을 넘는 16장에서 처음 뜬다) — 고른 사람이 없으니 커서 자리를 따르지 않고 화면 가운데에(버그 리포트 #14 — 폰에서 목록이 화면 밖이라 지도만 보이고 멈춘 듯했다)
-        if (_stage == MenuStage.Deploy) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - rowH * shown) / 2)); }
-        else if (_stage == MenuStage.Mobile) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - rowH * shown) / 2)); }   // 모바일 메뉴는 화면 가운데에 넓게
-        else if (InTownView && !_townTop) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, roomy && !_menuAsk ? top : roomy ? top + Math.Max(0, (_clientH - top - bottom - rowH * shown) / 2) : Math.Max(4, (_clientH - rowH * shown) / 2)); }   // 건물 안 목록(사기 · 팔기 …) — 화면 가운데에 크게, 폰 세로 목록은 위에서부터(묻는 창은 가운데, w-167)
-        _menuBox = (x, y, w, rowH * shown);
+        if (_stage == MenuStage.Deploy) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - listH) / 2)); }
+        else if (_stage == MenuStage.Mobile) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, Math.Max(4, (_clientH - listH) / 2)); }   // 모바일 메뉴는 화면 가운데에 넓게
+        else if (InTownView && !_townTop) { w = Math.Min(_clientW - 8, Math.Max(w, _clientW / 3)); (x, y) = ((_clientW - w) / 2, roomy && !_menuAsk ? top : roomy ? top + Math.Max(0, (_clientH - top - bottom - listH) / 2) : Math.Max(4, (_clientH - listH) / 2)); }   // 건물 안 목록(사기 · 팔기 …) — 화면 가운데에 크게, 폰 세로 목록은 위에서부터(묻는 창은 가운데, w-167)
+        if (roomy && !_menuAsk) (x, w) = (0, _clientW);   // 폰 세로 목록은 좌우 여백 없이(사용자 요청)
+        _menuBox = (x, y, w, listH);
         if (_menuFace >= 0 && _stage == MenuStage.Town && Face(_menuFace) is { Count: > 0 } mf)
         {
             // 목록 주인 얼굴 — 세로는 목록 위, 위가 모자라면(가로) 목록 왼쪽
@@ -2745,14 +2779,18 @@ internal sealed partial class GameWindow
             BlitFit(fp, fw, fh, fx, fy, dw, dh);
             if (roomy && _menuWho is { } who) DrawMenuWho(who, fx + dw + 24, fy, _clientW - (fx + dw + 24) - 12, dh);
         }
+        int rowY = y;
         for (int i = 0; i < _menu.Count; i++)
         {
             int row = i - _menuScroll;
             if (row < 0 || row >= shown) { _menu[i] = (_menu[i].Label, _menu[i].Do, default); continue; }   // 가려진 줄은 누를 수 없다
-            var rect = (x, y + row * rowH, w, rowH);
-            if (_mouseX >= rect.x && _mouseY >= rect.Item2 && _mouseX < x + w && _mouseY < rect.Item2 + rowH && _mouseMoved && !_menuDragging && _menuPress == null) _menuIndex = i;   // 누르고 있는 동안(끌어 넘기기일 수 있다)은 고른 줄을 안 바꾼다(w-138)
-            FillRect(rect.x, rect.Item2, w, rowH - 2, roomy ? (i == _menuIndex ? 0xFF34447Eu : 0xFF1A2140u) : i == _menuIndex ? 0xE0405090u : 0xD0202030u);
-            int ty = rect.Item2 + (rowH - 2 - imgs[i].H) / 2;
+            bool head = _menuHeads.Contains(i);
+            int rh = RowH(i);
+            var rect = (x, rowY, w, rh);
+            rowY += rh;
+            if (_mouseX >= rect.x && _mouseY >= rect.Item2 && !head && _mouseX < x + w && _mouseY < rect.Item2 + rh && _mouseMoved && !_menuDragging && _menuPress == null) _menuIndex = i;   // 누르고 있는 동안(끌어 넘기기일 수 있다)은 고른 줄을 안 바꾼다(w-138)
+            FillRect(rect.x, rect.Item2, w, rh - 2, head ? 0xFF28356Au : roomy ? (i == _menuIndex ? 0xFF34447Eu : 0xFF1A2140u) : i == _menuIndex ? 0xE0405090u : 0xD0202030u);
+            int ty = rect.Item2 + (rh - 2 - imgs[i].H) / 2;
             if (i == _menuIndex && !noArrow) DrawText(arrow, x + 4, ty);
             DrawText(imgs[i], x + textX, ty);
             _menu[i] = (_menu[i].Label, _menu[i].Do, rect);
@@ -2760,7 +2798,7 @@ internal sealed partial class GameWindow
         if (_menu.Count > shown)
         {
             // 스크롤 막대 — 오른쪽 가장자리에 지금 보이는 몫
-            int barH = rowH * shown, thumb = Math.Max(fs, barH * shown / _menu.Count), at = (barH - thumb) * _menuScroll / Math.Max(1, _menu.Count - shown);
+            int barH = listH, thumb = Math.Max(fs, barH * shown / _menu.Count), at = (barH - thumb) * _menuScroll / Math.Max(1, _menu.Count - shown);
             FillRect(x + w - 6, y, 6, barH, 0x80000000);
             FillRect(x + w - 6, y + at, 6, thumb, 0xE0FFE070);
         }
@@ -2845,10 +2883,11 @@ internal sealed partial class GameWindow
         {
             var cols = m.Label.Split('	');
             if (cols.Length != 2) return (Plain: MenuRow(m.Label, i, fs), Icon: (Text.Image?)null, Name: (Text.Image?)null, Price: (Text.Image?)null, Effect: (Text.Image?)null, Said: "");
-            var price = MemberText(cols[0], i, fs);
+            bool better = _menuBetter.Contains(i);
+            var price = better ? Text.Render(cols[0], fs * 3 / 4, BetterColor) : MemberText(cols[0], i, fs);
             var name = _menuGlyphs.TryGetValue(i, out int line) ? NameImage(line, MenuNameScale(fs), 0xFFFFE070) : null;
             var icon = _menuIcons.TryGetValue(i, out int ic) ? IconImage(ic, Math.Max(price.H, name?.H ?? 0)) : MenuFaceImage(i, 2 * Math.Max(price.H, name?.H ?? 0));
-            return (Plain: (Text.Image?)null, Icon: icon, Name: name, Price: price, Effect: cols[1].Length > 0 ? Text.Render(cols[1], fs, 0xFFFFFFFF) : null, Said: cols[1]);
+            return (Plain: (Text.Image?)null, Icon: icon, Name: name, Price: price, Effect: cols[1].Length > 0 ? Text.Render(cols[1], fs, better ? BetterColor : 0xFFFFFFFF) : null, Said: cols[1]);
         }).ToList();
         int gap = Math.Max(8, fs / 2), iconW = rows.Max(r => r.Icon?.W ?? 0), nameW = rows.Max(r => r.Name?.W ?? 0), priceW = rows.Max(r => r.Price?.W ?? 0);
         // 세로 화면에서 옆이 잘리면 효과는 아랫줄로(사용자 요청) — 줄이 길어져도 메뉴는 끌어 넘긴다
@@ -2873,7 +2912,7 @@ internal sealed partial class GameWindow
             int w = priceX + priceW;
             if (below && r.Effect != null)
             {
-                var lines = Wrap(r.Said, small, Math.Max(small, avail - iconW)).Select(l => Text.Render(l, small, 0xFFC8D0E0)).ToList();
+                var lines = Wrap(r.Said, small, Math.Max(small, avail - iconW)).Select(l => Text.Render(l, small, _menuBetter.Contains(i) ? BetterColor : 0xFFC8D0E0)).ToList();
                 var stack = StackRows(ComposeRow(parts, w), lines, iconW);
                 return face && r.Icon is { } f ? ComposeRow([(stack, 0), (f, 0)], stack.W) : stack;
             }
@@ -2883,7 +2922,7 @@ internal sealed partial class GameWindow
     }
 
     /// <summary>메뉴 줄 글이 쓸 수 있는 폭 — 화면 폭에서 ▶ 자리와 여백을 뺀 것.</summary>
-    private int MenuAvail(int fs) => _clientW - 8 - Text.Render("▶", fs, 0xFFFFFFFF).W - 8 - 16;
+    private int MenuAvail(int fs) => TouchUi && _clientW < _clientH && InTownView && !_townTop && !_menuAsk ? _clientW - 12 - 20 : _clientW - 8 - Text.Render("▶", fs, 0xFFFFFFFF).W - 8 - 16;
 
     /// <summary>메뉴 줄 글 — 동료 줄이면 「가방 3/8」의 「가방」을 배낭 그림으로(사용자 요청).</summary>
     private Text.Image MemberText(string label, int i, int fs)

@@ -12,7 +12,7 @@ internal sealed partial class GameWindow
 {
     private bool _partyOpen;
     private List<Unit> _party = new();
-    private int _partyIndex, _partyTop, _partyVisible = 1, _partyCardH = 1;
+    private int _partyIndex, _partyVisible = 1, _partyCardH = 1;
     private (int X, int Y, int W, int H) _partyBox;
     private readonly List<(int X, int Y, int W, int H)> _partyRects = new();
 
@@ -30,10 +30,11 @@ internal sealed partial class GameWindow
     /// <summary>파티 창을 연다 — 보일 사람이 없으면 안 연다.</summary>
     private void OpenParty()
     {
+        _partyTab = false;   // 상점 탭으로 열었으면 부른 쪽이 켠다
         _party = PartyMembers();
         if (_party.Count == 0) return;
         PlaySfx(Sound.UiBank, Sound.Menu);
-        (_partyOpen, _partyIndex, _partyTop, _partyDrag) = (true, 0, 0, null);
+        (_partyOpen, _partyIndex, _partyDrag) = (true, 0, null);
         (_partyScroll, _partyVel) = (0, 0);
     }
 
@@ -52,7 +53,7 @@ internal sealed partial class GameWindow
         int i = party.IndexOf(u);
         if (i < 0) return false;
         _party = party;
-        (_partyOpen, _partyTop, _partyDrag, _partyScroll, _partyVel) = (true, 0, null, 0, 0);
+        (_partyOpen, _partyDrag, _partyScroll, _partyVel) = (true, null, 0, 0);
         PartyDetail(i);
         _partyDetailOnly = true;
         return true;
@@ -63,7 +64,7 @@ internal sealed partial class GameWindow
     {
         if (u.MaxHp <= 0) return false;
         _party = [u];
-        (_partyOpen, _partyTop, _partyDrag, _partyScroll, _partyVel) = (true, 0, null, 0, 0);
+        (_partyOpen, _partyDrag, _partyScroll, _partyVel) = (true, null, 0, 0);
         PartyDetail(0);
         _partyDetailOnly = true;
         return true;
@@ -163,10 +164,12 @@ internal sealed partial class GameWindow
         }
         switch (vk)
         {
-            case Win32.VK_UP: PartySelect(_partyIndex == 0 ? n - 1 : _partyIndex - 1); break;
-            case Win32.VK_DOWN: PartySelect(_partyIndex == n - 1 ? 0 : _partyIndex + 1); break;
-            case Win32.VK_PRIOR: PartySelect(Math.Max(0, _partyIndex - _partyVisible)); break;
-            case Win32.VK_NEXT: PartySelect(Math.Min(n - 1, _partyIndex + _partyVisible)); break;
+            case Win32.VK_UP: PartySelect(_partyIndex == 0 ? n - 1 : Math.Max(0, _partyIndex - _partyCols)); break;
+            case Win32.VK_DOWN: PartySelect(_partyIndex == n - 1 ? 0 : Math.Min(n - 1, _partyIndex + _partyCols)); break;
+            case Win32.VK_LEFT when _partyCols > 1: PartySelect(_partyIndex - 1); break;
+            case Win32.VK_RIGHT when _partyCols > 1: PartySelect(_partyIndex + 1); break;
+            case Win32.VK_PRIOR: PartySelect(Math.Max(0, _partyIndex - _partyVisible * _partyCols)); break;
+            case Win32.VK_NEXT: PartySelect(Math.Min(n - 1, _partyIndex + _partyVisible * _partyCols)); break;
             case Win32.VK_RETURN or Win32.VK_SPACE when PartyGearOn: PartyGear(_partyIndex); break;
             case Win32.VK_RETURN or Win32.VK_SPACE: PartyDetail(_partyIndex); break;   // 자세히(물건 · 마법, 제보 w-95)
             case Win32.VK_ESCAPE: CloseParty(); break;
@@ -175,15 +178,16 @@ internal sealed partial class GameWindow
         return true;
     }
 
+    /// <summary>한 줄에 놓는 사람 수 — 세로 화면은 둘(사용자 요청), 가로는 하나.</summary>
+    private int _partyCols = 1;
+
     /// <summary>고른 줄을 바꾸고 보이게 넘긴다.</summary>
     private void PartySelect(int i)
     {
         _partyIndex = Math.Clamp(i, 0, Math.Max(0, _party.Count - 1));
-        if (_partyIndex < _partyTop) _partyTop = _partyIndex;
-        if (_partyIndex >= _partyTop + _partyVisible) _partyTop = _partyIndex - _partyVisible + 1;
         // 고른 카드가 다 보이게 점 단위로 맞춘다
         _partyVel = 0;
-        double top = _partyIndex * _partyCardH, bottom = top + _partyCardH, view = _partyVisible * (double)_partyCardH;
+        double top = _partyIndex / _partyCols * _partyCardH, bottom = top + _partyCardH, view = _partyVisible * (double)_partyCardH;
         if (top < _partyScroll) _partyScroll = top;
         else if (bottom > _partyScroll + view) _partyScroll = bottom - view;
     }
@@ -235,13 +239,36 @@ internal sealed partial class GameWindow
     {
         if (sideways && !_notesOpen && !_partyOpen && !_volumeOpen && !_setupOpen) { WheelMap(notches, true); return; }
         if (_notesOpen) NotesScroll(-notches * _notesStep * 3);
-        else if (_partyOpen) PartySelect(_partyIndex - notches);
+        else if (_partyOpen) PartySelect(_partyIndex - notches * _partyCols);
         else if (_volumeOpen) VolumeStep(notches * 5);
         else if (_setupOpen) SetupWheel(notches);
         else if (MenuWheel(notches)) { }
         else if (LoadWheel(notches)) { }
         else if (zoom) { if (TouchUi && InBattle && _bs is BattleState.Select or BattleState.Target) PinchZoom(notches); }   // 모바일 화면(PC): Ctrl+휠은 두 손가락 벌리기 · 오므리기
         else WheelMap(notches, false);
+    }
+
+    /// <summary>폭 · 높이를 넘는 그림을 비율대로 줄인다(안 넘으면 그대로) — 점마다 덮는 자리를 섞어 글이 깨지지 않게.</summary>
+    private static Text.Image Shrink(Text.Image p, int maxW, int maxH)
+    {
+        double k = Math.Min(1, Math.Min(maxW / (double)p.W, maxH / (double)p.H));
+        if (k >= 1 || maxW < 1 || maxH < 1) return p;
+        int w = Math.Max(1, (int)(p.W * k)), h = Math.Max(1, (int)(p.H * k));
+        var px = new uint[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int x0 = x * p.W / w, x1 = Math.Max(x0 + 1, (x + 1) * p.W / w), y0 = y * p.H / h, y1 = Math.Max(y0 + 1, (y + 1) * p.H / h);
+                uint a = 0, r = 0, g = 0, b = 0;
+                for (int yy = y0; yy < y1; yy++)
+                    for (int xx = x0; xx < x1; xx++)
+                    {
+                        uint c = p.Px[yy * p.W + xx], ca = c >> 24;
+                        a += ca; r += (c >> 16 & 255) * ca; g += (c >> 8 & 255) * ca; b += (c & 255) * ca;
+                    }
+                if (a > 0) px[y * w + x] = a / (uint)((x1 - x0) * (y1 - y0)) << 24 | r / a << 16 | g / a << 8 | b / a;
+            }
+        return new Text.Image(px, w, h);
     }
 
     private static Text.Image HJoin(params Text.Image?[] parts)
@@ -271,18 +298,23 @@ internal sealed partial class GameWindow
         bool narrow = _clientW < _clientH;   // 세로 화면 — 옆이 잘리지 않게 줄을 나눠 세로로 길게(사용자 요청)
         var hint = Text.Render((PartyGearOn ? "동료를 누르면 장비를 바꿉니다 · 창 밖을 누르면 닫기" : narrow ? "눌러 자세히 · 끌어 넘기기 · 창 밖을 누르면 닫기" : TouchUi ? "줄을 누르면 자세히(물건 · 마법) · 끌어 넘기기 · 창 밖을 누르면 닫기"
                                        : $"↑↓ · 휠 고르기 · 누르기 · Enter 자세히(물건 · 마법) · {KeyBindings.KeyName(_keyMap[KeyAction.Party])} · Esc 닫기") + " · 초록 숫자 = 파티 최고", small, 0xFF9098A8, bold: false);
+        _partyCols = narrow ? 2 : 1;
+        int rows = (_party.Count + _partyCols - 1) / _partyCols;
+        int cellW = (_clientW - 6) / 2;   // 세로 화면의 한 칸
+        if (narrow && hint.W > _clientW - 60) hint = Text.Render(PartyGearOn ? "누르면 장비 바꾸기 · 끌어 넘기기 · 초록 = 파티 최고" : "눌러 자세히 · 끌어 넘기기 · 초록 = 파티 최고", small * 5 / 6, 0xFF9098A8, bold: false);
+        if (narrow) small = Math.Max(12, cellW / 16);
 
         // 한 사람의 글 줄 — 넷째 줄까지(이름 · 막대 · 능력 · 장비)
         Text.Image Line(string s, uint c = 0xFFFFFFFF) => Text.Render(s, small, c, bold: false);
         int lineH = Line("가").H + 4;
         int barW = small * 6;
         var faceOf = _party.Select(u => Face(u.Icon) is { Count: > 0 } f ? f[0] : ((uint[] Px, int W, int H)?)null).ToList();
-        int textH = lineH * (narrow ? 8 : 4);
+        bool anyStatus = _party.Any(u => u.Hp <= 0 || u.Status.Take(6).Any(s => s > 0));
+        int textH = lineH * (narrow ? 7 + (anyStatus ? 1 : 0) : 4);   // 세로 — 이름 · HP · MP · 무기 · 옷, 그 밑에 온 폭으로 능력 두 줄(· 상태)
         int faceS = Math.Max(1, textH / Math.Max(1, faceOf.Where(f => f != null).Select(f => f!.Value.H).DefaultIfEmpty(textH).Max()));
-        if (narrow) faceS = Math.Max(1, Math.Min(faceS, _clientW / 4 / Math.Max(1, faceOf.Where(f => f != null).Select(f => f!.Value.W).DefaultIfEmpty(1).Max())));
         int faceCol = faceOf.Where(f => f != null).Select(f => f!.Value.W * faceS).DefaultIfEmpty(0).Max();
         int faceH = faceOf.Where(f => f != null).Select(f => f!.Value.H * faceS).DefaultIfEmpty(0).Max();
-        _partyCardH = Math.Max(textH, faceH) + 12;
+        _partyCardH = (narrow ? textH : Math.Max(textH, faceH)) + 12;
 
         // 능력마다 파티에서 가장 높은 값 — 그 숫자는 초록으로(한눈에 비교, w-140). 모두 같으면 안 칠한다
         int? Top(Func<Unit, int> f) { var v = _party.Select(f).ToList(); return v.Count > 1 && v.Max() != v.Min() ? v.Max() : null; }
@@ -300,14 +332,16 @@ internal sealed partial class GameWindow
             {
                 int id = u.Bag.Where(b => b.Equipped && b.Item >= 128 == armor).Select(b => b.Item).DefaultIfEmpty(-1).First();
                 var icon = IconImage(id >= 0 ? ItemIcon(id, true) : armor ? 10 : 0, lineH - 4) ?? Line(armor ? "옷 " : "무기 ");
-                if (id < 0) return HJoin(icon, Line("-"));
+                if (narrow) icon = Shrink(icon, icon.W, lineH - 2);
+                // 마을에서는 더 좋은 것이 가방에 있으면 ▲(사용자 요청)
+                var up = _town != null && u.Team == 2 && _campaign?.Party.Find(r => HeroRecord.Id(r) == u.NameId) is { } rec && HasBetter(rec, armor) ? Line(" ▲", BetterColor) : null;
+                if (id < 0) return HJoin(icon, Line("-"), up);
                 int v = _tables == null || id >= _tables.Items.Count ? 0 : armor ? _tables.Items[id].Def : _tables.Items[id].Atk;
-                return HJoin(icon, Line(GameNames.Item(id)), v != 0 ? Line($"  {v:+0;-0}", 0xFFFFE070) : null);
+                return HJoin(icon, Line(GameNames.Item(id)), v != 0 ? Line($"{(narrow ? " " : "  ")}{v:+0;-0}", 0xFFFFE070) : null, up);
             }
             Text.Image weapon = Gear(false), armor = Gear(true);
             string status = down ? "쓰러짐" : string.Join(" ", Enumerable.Range(0, 6).Where(k => u.Status[k] > 0).Select(k => $"{Battle.StatusNames[k]}({u.Status[k]})"));
-            string headShort = $"  {GameNames.Class(u.Class)}", exp = u.Team == 2 ? $"경험 {u.Exp}/{_battle.LevelUpExp}" : "(컴퓨터 아군)";
-            // 원작 정보 창(sub_17FC0)처럼 오른 능력 숫자는 색을 바꾼다. 상태는 오른 것 노랑 · 독 · 마비 · 봉쇄 빨강
+                        // 원작 정보 창(sub_17FC0)처럼 오른 능력 숫자는 색을 바꾼다. 상태는 오른 것 노랑 · 독 · 마비 · 봉쇄 빨강
             const uint upC = 0xFFFFD040, badC = 0xFFFF9090;
             const uint topC = 0xFF60F080, lowC = 0xFFFF9848;
             Text.Image Stat(string label, int v, bool up, int? top = null, bool low = false) => HJoin(Line(label), Line($"{v}", up && !down ? upC : v == top ? topC : low ? lowC : 0xFFFFFFFF));
@@ -317,25 +351,24 @@ internal sealed partial class GameWindow
                     .Select(k => Line($"   {Battle.StatusNames[k]}({u.Status[k]})", k < 3 ? upC : badC)).ToArray());
             var atk = Stat("공격 ", u.Atk, u.Status[0] > 0, topAtk, u.Atk < lowAtk); var def = Stat("  방어 ", u.Def, u.Status[1] > 0, topDef);
             var hit = Stat("  명중 ", u.Hit, u.Status[2] > 0, topHit); var eva = Stat("  회피 ", u.Evade, u.Status[2] > 0, topEva);
-            return (Head: HJoin(name, Line(narrow ? headShort : head)), Level: Line($"Lv {u.Level}"), Exp: Line(exp),
+            return (Head: HJoin(name, Line(head)), Name: name, Class: Line($" {GameNames.Class(u.Class)}"), Level: Text.Render($"Lv{u.Level}", Math.Max(11, small * 5 / 6), 0xFFFFFFFF), ExpPct: Line($"{Math.Clamp(u.Exp, 0, _battle.LevelUpExp) * 100 / Math.Max(1, _battle.LevelUpExp)}%"),
                     Stats1: HJoin(atk, def, hit), Stats2: HJoin(Stat("회피 ", u.Evade, u.Status[2] > 0, topEva), spd),
-                    Weapon: weapon, Armor: HJoin(armor, StatusImg()),
-                    Hp: Line($"{Math.Max(0, u.Hp)} / {u.MaxHp}"), Mp: Line($"{u.Mp} / {u.MaxMp}"), ExpNum: Line($"{u.Exp} / {_battle.LevelUpExp}"),
+                    Weapon: weapon, Armor: armor, Status: StatusImg(),
+                    Hp: Line($"{Math.Max(0, u.Hp)} / {u.MaxHp}"), Mp: Line($"{u.Mp} / {u.MaxMp}"),
                     Stats: HJoin(atk, def, hit, eva, spd),
                     Gear: HJoin(weapon, Line("   "), armor, StatusImg()));
         }).ToList();
 
         var hpL = Line("HP");
-        int numW = cards.Max(c => Math.Max(Math.Max(c.Hp.W, c.Mp.W), narrow ? c.ExpNum.W : 0));
-        if (narrow) barW = Math.Max(small * 2, _clientW - 20 - faceCol - 56 - hpL.W - 6 - 8 - numW);
-        int barsW = narrow ? hpL.W + 6 + barW + 8 + numW : 2 * (hpL.W + 6 + barW + 8 + numW) + small;
-        int textW = narrow ? barsW : Math.Max(barsW, cards.Max(c => Math.Max(c.Head.W, Math.Max(c.Stats.W, c.Gear.W))));
-        int w = Math.Min(_clientW - 20, Math.Max(Math.Max(title.W, hint.W) + 40, faceCol + textW + 56));
+        int numW = cards.Max(c => Math.Max(c.Hp.W, c.Mp.W));
+        int barsW = 2 * (hpL.W + 6 + barW + 8 + numW) + small;
+        int textW = Math.Max(barsW, cards.Max(c => Math.Max(c.Head.W, Math.Max(c.Stats.W, c.Gear.W))));
+        int w = narrow ? _clientW : Math.Min(_clientW - 20, Math.Max(Math.Max(title.W, hint.W) + 40, faceCol + textW + 56));
         int headH = title.H + hint.H + 22;
-        _partyVisible = Math.Max(1, Math.Min(_party.Count, (_clientH - 20 - headH - 10) / _partyCardH));
+        _partyVisible = Math.Max(1, Math.Min(rows, (_clientH - 20 - headH - 10) / _partyCardH));
         // 목록 높이 — 다 들어가면 딱 맞게, 넘치면 화면 높이까지(카드가 반쯤 걸쳐도 된다)
-        int listH = Math.Min(_party.Count * _partyCardH, Math.Max(_partyCardH, _clientH - 20 - headH - 10));
-        _partyMaxScroll = Math.Max(0, _party.Count * _partyCardH - listH);
+        int listH = Math.Min(rows * _partyCardH, Math.Max(_partyCardH, _clientH - 20 - headH - 10));
+        _partyMaxScroll = Math.Max(0, rows * _partyCardH - listH);
         // 손을 뗀 뒤 미끄러짐 — 점점 느려진다
         double now = _time, dts = Math.Clamp(now - _partyLastT, 0, 0.1);
         _partyLastT = now;
@@ -347,7 +380,6 @@ internal sealed partial class GameWindow
         }
         else if (_partyDrag == null) _partyVel = 0;
         _partyScroll = Math.Clamp(_partyScroll, 0, _partyMaxScroll);
-        _partyTop = Math.Clamp((int)(_partyScroll / _partyCardH), 0, Math.Max(0, _party.Count - 1));
         int h = headH + listH + 10;
         int x = (_clientW - w) / 2, y = Math.Max(10, (_clientH - h) / 2);
         _partyBox = (x, y, w, h);
@@ -365,7 +397,11 @@ internal sealed partial class GameWindow
         _partyRectIdx.Clear();
         int first = (int)(_partyScroll / _partyCardH);
         int cy = listY - (int)_partyScroll + first * _partyCardH;
-        for (int i = first; i < _party.Count && cy < listY + listH; i++)
+        if (narrow)
+        {
+            for (int i = first * 2; i < _party.Count && listY - (int)_partyScroll + i / 2 * _partyCardH < listY + listH; i++) Cell(i, x + i % 2 * (cellW + 6), listY - (int)_partyScroll + i / 2 * _partyCardH);
+        }
+        else for (int i = first; i < _party.Count && cy < listY + listH; i++)
         {
             var u = _party[i];
             var c = cards[i];
@@ -374,44 +410,65 @@ internal sealed partial class GameWindow
             FillRect(x + 8, cy, w - 16, _partyCardH - 4, i == _partyIndex ? 0xC0405090 : 0x60283048);
             if (faceOf[i] is { } f)
                 BlitFrame(f.Px, f.W, f.H, x + 16 + (faceCol - f.W * faceS) / 2, cy + (_partyCardH - 4 - f.H * faceS) / 2, faceS, false, 0, 0, clip);
-            // 세로는 얼굴 아래가 비어 레벨을 거기에(사용자 요청) — 가로는 얼굴이 카드를 꽉 채워 이름 줄에 둔다
-            if (narrow) DrawText(c.Level, x + 16 + (faceCol - c.Level.W) / 2, cy + (_partyCardH - 4 + faceH) / 2 + 4);
             int tx = x + 16 + faceCol + 16, ty = cy + (_partyCardH - 4 - textH) / 2 + 2;
             DrawText(c.Head, tx, ty);
-            int bx = tx, barRow = narrow ? 2 : 1;
-            void Bar(Text.Image label, Text.Image num, int now, int max, uint color, int row = -1)
+            int bx = tx;
+            void Bar(Text.Image label, Text.Image num, int now, int max, uint color)
             {
-                int by = ty + lineH * (row >= 0 ? row : barRow);
+                int by = ty + lineH;
                 DrawText(label, bx, by);
                 int barX = bx + hpL.W + 6, barY = by + (label.H - small / 2) / 2, bh = Math.Max(4, small / 2);
                 FillRect(barX, barY, barW, bh, 0xFF3A4670);
                 if (max > 0) FillRect(barX + 1, barY + 1, (barW - 2) * Math.Clamp(now, 0, max) / max, bh - 2, color);
                 DrawText(num, barX + barW + 8, by);
-                if (row >= 0) return;
-                if (narrow) barRow++;
-                else bx = barX + barW + 8 + numW + small;
+                bx = barX + barW + 8 + numW + small;
             }
             Bar(hpL, c.Hp, u.Hp, u.MaxHp, 0xFFF0C030);
             if (u.MaxMp > 0) Bar(Line("MP"), c.Mp, u.Mp, u.MaxMp, MpColor);
-            if (narrow)
-            {
-                // 이름 · 경험 · HP · MP · 능력 둘 · 무기 · 옷 — MP 가 없는 사람도 자리를 맞춘다
-                // 경험도 막대로(사용자 요청 w-106) — 컴퓨터 아군은 글 그대로
-                if (u.Team == 2) Bar(Line("EX"), c.ExpNum, u.Exp, _battle.LevelUpExp, 0xFF60A8F0, 1);
-                else DrawText(c.Exp, tx, ty + lineH);
-                DrawText(c.Stats1, tx, ty + lineH * 4);
-                DrawText(c.Stats2, tx, ty + lineH * 5);
-                DrawText(c.Weapon, tx, ty + lineH * 6);
-                DrawText(c.Armor, tx, ty + lineH * 7);
-            }
-            else
-            {
-                DrawText(c.Stats, tx, ty + lineH * 2);
-                DrawText(c.Gear, tx, ty + lineH * 3);
-            }
+            DrawText(c.Stats, tx, ty + lineH * 2);
+            DrawText(c.Gear, tx, ty + lineH * 3);
             cy += _partyCardH;
         }
         (_clipTop, _clipBottom) = (0, int.MaxValue);
+
+        // 세로 화면의 한 칸(두 줄로 놓는다, 사용자 요청) — 왼쪽에 얼굴(왼쪽 위 레벨)과 경험치 막대, 오른쪽에 이름 · HP · MP · 무기 · 옷, 밑에 능력
+        void Cell(int i, int cx, int top)
+        {
+            var u = _party[i];
+            var c = cards[i];
+            int ch = _partyCardH - 6, ry0 = Math.Max(top, listY), ry1 = Math.Min(top + ch, listY + listH);
+            if (ry1 > ry0) { _partyRects.Add((cx, ry0, cellW, ry1 - ry0)); _partyRectIdx.Add(i); }
+            FillRect(cx, top, cellW, ch, i == _partyIndex ? 0xC0405090 : 0x60283048);
+            int ty = top + 4, side = lineH * 4 - 4, fx = cx + 6;
+            if (FaceImage(u.Icon, side) is { } face) DrawText(face, fx, ty);
+            FillRect(fx, ty, c.Level.W + 8, c.Level.H, 0xC0101830);
+            DrawText(c.Level, fx + 4, ty);
+            // 경험치 — 얼굴 밑 짧은 막대, 막대 위에 %. 컴퓨터 아군은 경험치가 없다
+            if (u.Team == 2) Gauge(fx, ty + lineH * 4, side, c.ExpPct, u.Exp, _battle.LevelUpExp, 0xFF2F6FC0);
+            else DrawText(Line("아군"), fx + (side - Line("아군").W) / 2, ty + lineH * 4);
+            int tx = fx + side + 10, room = cx + cellW - 6 - tx;
+            DrawText(Shrink(HJoin(c.Name, c.Class), room, lineH), tx, ty);
+            DrawText(hpL, tx, ty + lineH);
+            Gauge(tx + hpL.W + 6, ty + lineH, room - hpL.W - 6, c.Hp, u.Hp, u.MaxHp, 0xFFA87010);
+            if (u.MaxMp > 0)
+            {
+                DrawText(Line("MP"), tx, ty + lineH * 2);
+                Gauge(tx + hpL.W + 6, ty + lineH * 2, room - hpL.W - 6, c.Mp, u.Mp, u.MaxMp, 0xFF2F6FC0);
+            }
+            DrawText(Shrink(c.Weapon, room, lineH), tx, ty + lineH * 3);
+            DrawText(Shrink(c.Armor, room, lineH), tx, ty + lineH * 4);
+            DrawText(Shrink(c.Stats1, cellW - 12, lineH), fx, ty + lineH * 5);
+            DrawText(Shrink(c.Stats2, cellW - 12, lineH), fx, ty + lineH * 6);
+            if (c.Status is { } st) DrawText(Shrink(st, cellW - 12, lineH), fx, ty + lineH * 7);
+        }
+        // 숫자를 위에 얹은 막대
+        void Gauge(int gx, int gy, int gw, Text.Image num, int now, int max, uint color)
+        {
+            int gh = lineH - 6;
+            FillRect(gx, gy + 1, gw, gh, 0xFF10162C);
+            if (max > 0) FillRect(gx + 1, gy + 2, (int)((long)(gw - 2) * Math.Clamp(now, 0, max) / max), gh - 2, color);
+            DrawText(num, gx + (gw - num.W) / 2, gy + 1 + (gh - num.H) / 2);
+        }
         if (more) { var dn = Text.Render("▼", small, 0xFFFFE070); DrawText(dn, x + w - dn.W - 16, y + h - dn.H - 4); }
     }
 

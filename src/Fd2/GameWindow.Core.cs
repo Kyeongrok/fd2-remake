@@ -233,19 +233,21 @@ internal sealed partial class GameWindow
         if (_readyPeek && ReadyPress(x, y)) return;   // 덮어 띄운 남은 아군 띠가 밑의 화면 단추보다 먼저(w-178)
         if (HudHoldPress(x, y)) return;
         if (ReadyPress(x, y)) return;
+        _tabFrom = TabSwipeable && !HudHit(x, y) ? (x, y) : null;   // 상점 탭 — 좌우로 쓸기
         if (PartyPress(x, y) || VolumePress(x, y) || SetupPress(x, y) || MenuPress(x, y)) return;
-        if (!defer && (!CanDragMap || InBattle && HudHit(x, y)) && !(TownSwipeable && !HudHit(x, y))) { PointerDown(x, y); return; }   // 마을은 쓸어넘기기를 보려고 뗄 때 누른다(w-181)
+        if (!defer && (!CanDragMap || InBattle && HudHit(x, y)) && !((TownSwipeable || _tabFrom != null) && !HudHit(x, y))) { PointerDown(x, y); return; }   // 마을은 쓸어넘기기를 보려고 뗄 때 누른다(w-181)
         (_press, _pressCam, _dragging) = ((x, y), (_camX, _camY), false);
     }
 
     /// <summary>누르기를 버린다(안드로이드 길게 누르기로 물렸을 때).</summary>
-    internal void PointerAbort() => (_press, _dragging, _partyDrag, _volumeDrag, _menuPress, _menuDragging, _hudHoldKey, _hudMoving, _readyPress) = (null, false, null, -1, null, false, null, null, null);
+    internal void PointerAbort() => (_press, _dragging, _partyDrag, _volumeDrag, _menuPress, _menuDragging, _hudHoldKey, _hudMoving, _readyPress, _tabFrom) = (null, false, null, -1, null, false, null, null, null, null);
 
     /// <summary>뗐다 — 끌지 않았으면 그 자리를 누른 것으로.</summary>
     internal void PointerRelease(int x, int y)
     {
         if (HudHoldRelease()) return;
         if (ReadyRelease(x, y)) return;
+        if (TabSwipe(x, y)) return;
         if (PartyRelease() || VolumeRelease() || SetupRelease()) { _press = null; return; }
         if (MenuRelease(x, y)) return;
         if (_press is not { } p) return;
