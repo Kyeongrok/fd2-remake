@@ -139,11 +139,20 @@ internal sealed partial class GameWindow
         StartOpeningOrTitle();
     }
 
-    /// <summary>레벨 제한을 고른다(모르는 값이면 40) — 바로 든다.</summary>
+    /// <summary>레벨 제한을 고른다(모르는 값이면 원래대로) — 바로 든다.</summary>
     private void SetLevelCap(int cap)
     {
-        if (!Battle.LevelCaps.Contains(cap)) cap = Battle.LevelCaps[0];
+        if (!Battle.LevelCaps.Contains(cap)) cap = Battle.OriginalCap;
         _settings.LevelCap = Battle.LevelCap = cap;
+    }
+
+    /// <summary>레벨 제한 이름 — 「원래대로」는 버전마다 달라 지금 버전의 값을 붙인다: 「원래대로(40 · 카일 · 워터 99)」.</summary>
+    private string LevelCapName(int cap)
+    {
+        if (cap != Battle.OriginalCap) return $"{cap}";
+        static string N(int v) => v < 0 ? "제한 없음" : $"{v}";
+        var (other, kyle) = (_battle.Rules.MaxLevelGainOther, _battle.Rules.MaxLevelGainKyle);
+        return other == kyle ? $"원래대로({N(other)})" : $"원래대로({N(other)} · 카일 · 워터 {N(kyle)})";
     }
 
     /// <summary>다음 레벨 제한으로(폰 메뉴 · Setup 줄을 누를 때마다).</summary>

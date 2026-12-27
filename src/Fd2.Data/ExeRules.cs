@@ -58,7 +58,7 @@ public sealed class ExeRules
     public EnemyLevelRule? EnemyLevel { get; private init; }
 
     /// <summary>
-    /// 최대 레벨 자리의 EXE 값(sub_1E292, −1 = 견주지 않음) — 지금 리메이크는 쓰지 않는다(110 / 99 그대로, 사용자 요청).
+    /// 최대 레벨 자리의 EXE 값(sub_1E292, −1 = 견주지 않음) — 설정 「레벨 제한」이 「원래대로」일 때 쓴다(<see cref="Battle.MaxLevel"/>).
     /// Gain* 은 경험을 받기 전 「이 레벨이면 안 받는다」, Reset* 은 레벨이 오른 뒤 「이 레벨이면 남은 경험 0」. Kyle = 꼴 30 · 31.
     /// 원본(런처) 99 · 40 / 99 · 30, 곡우 −1 · −1 / 110 · −1, 파워 110 · 50 / 110 · 50.
     /// </summary>

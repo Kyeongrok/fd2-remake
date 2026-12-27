@@ -89,6 +89,26 @@ internal static class AiCheck
         Battle.LevelCap = 50;
         b.GainExp(u, b.LevelUpExp);
         Same("제한을 50 으로 올리면 다시 오름", (u.Level, u.Exp), (48, 30));
+        // 「원래대로」 — 원본 규칙(40, 카일 · 워터 99, 30 이 되면 남은 경험만 버림)
+        Battle.LevelCap = Battle.OriginalCap;
+        var rules = typeof(GameTables).GetProperty(nameof(GameTables.Rules))!;
+        var own = t.Rules;
+        rules.SetValue(t, ExeRules.Original);   // 돌리는 폴더가 어느 버전이든 원본 규칙으로 본다
+        var plain = new Battle(scene, t, seed: 77);
+        (u.Level, u.Exp) = (28, 0);
+        plain.GainExp(u, plain.LevelUpExp * 5);
+        Same("원래대로 — 30 이 되면 남은 경험을 버림", (u.Level, u.Exp), (30, 0));
+        plain.GainExp(u, plain.LevelUpExp);
+        Same("원래대로 — 30 뒤에도 계속 오름", (u.Level, u.Exp), (31, 0));
+        (u.Level, u.Exp) = (39, 0);
+        plain.GainExp(u, plain.LevelUpExp); plain.GainExp(u, plain.LevelUpExp);
+        Same("원래대로 — 40 에서 멈춤", (u.Level, u.Exp), (40, 0));
+        var kyle = new Unit { Icon = 30, Form = 30, Id = 30, Side = Side.Player };
+        plain.Setup(kyle);
+        (kyle.Level, kyle.Exp) = (40, 0);
+        plain.GainExp(kyle, plain.LevelUpExp);
+        Same("원래대로 — 카일은 40 을 넘음", (kyle.Level, plain.MaxLevel(kyle)), (41, 99));
+        rules.SetValue(t, own);
         Battle.LevelCap = keep;
 
         var f = SaveFile.New();

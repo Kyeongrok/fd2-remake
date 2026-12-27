@@ -32,7 +32,7 @@ internal static class Rules
             var pupil = new Unit { Icon = f, Form = f, Id = f, Side = Side.Player };
             school.Setup(pupil);
             (pupil.Level, pupil.Spells) = (1, 0);
-            for (int guard = 0; guard < 200 && pupil.Level < Battle.MaxLevel(pupil); guard++)
+            for (int guard = 0; guard < 200 && pupil.Level < school.MaxLevel(pupil); guard++)
             {
                 school.GainExp(pupil, school.LevelUpExp);
                 HeroRecord.Apply(HeroRecord.From(pupil), pupil);

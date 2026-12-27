@@ -58,7 +58,7 @@ internal sealed partial class GameWindow
             new("미니맵 보물상자", () => _settings.MiniChests, () => _settings.MiniChests = !_settings.MiniChests),
             new("적 공격 장면 건너뛰기", () => _settings.SkipEnemyFights, () => _settings.SkipEnemyFights = !_settings.SkipEnemyFights),
             new("아군 법사 이동 후 마법", () => _settings.MoveThenCast, () => _settings.MoveThenCast = !_settings.MoveThenCast, Note: "끄면 제자리에서만 마법"),
-            new("레벨 제한", Flip: NextLevelCap, Note: "이미 넘은 동료는 그대로, 경험만 멈춤", Value: () => $"{_settings.LevelCap}"),
+            new("레벨 제한", Flip: NextLevelCap, Note: "이미 넘은 동료는 그대로, 경험만 멈춤", Value: () => LevelCapName(_settings.LevelCap)),
             new("마법 피해 · 회복 %", () => _settings.SpellDamagePct, () => _settings.SpellDamagePct = !_settings.SpellDamagePct),
             new("필살기 몸짓 · 이펙트 따로", () => _settings.SplitSkillMotion, () => _settings.SplitSkillMotion = !_settings.SplitSkillMotion, Note: "끄면 원작 그대로"),
             new("컴퓨터 아군 직접 조종", () => _settings.ControlAllies, () => _settings.ControlAllies = !_settings.ControlAllies),
@@ -278,12 +278,13 @@ internal sealed partial class GameWindow
             FillRect(x, ry + rowH - 1, w, 1, 0xFF2C3768);
             var name = Text.Render(it.Label, body, 0xFFEEF0FF);
             var note = it.Note != null && rowH >= body * 2 + U(8) ? Text.Render(it.Note, small, 0xFF9AA2C8, bold: false) : null;
+            var val = it.Value != null ? Text.Render($"{it.Value()}  ▶", body, 0xFFE8C870) : null;
+            if (val != null && note != null && note.W + val.W + m * 3 > w) note = null;   // 값이 길어 겹치면 설명을 뺀다
             int nameY = note != null ? ry + (rowH - name.H - note.H) / 2 : ry + (rowH - name.H) / 2;
             DrawText(name, x + m, nameY);
             if (note != null) DrawText(note, x + m, nameY + name.H);
-            if (it.Value != null)
+            if (val != null)
             {
-                var val = Text.Render($"{it.Value()}  ▶", body, 0xFFE8C870);
                 DrawText(val, x + w - m - val.W, ry + (rowH - val.H) / 2);
                 continue;
             }

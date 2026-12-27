@@ -315,14 +315,24 @@ public sealed partial class Battle
     }
 
     /// <summary>고를 수 있는 레벨 제한(모드, 버그 리포트 #32).</summary>
-    public static readonly int[] LevelCaps = [40, 45, 50, 999];
+    public static readonly int[] LevelCaps = [40, 45, 50, 999, OriginalCap];
+
+    /// <summary>레벨 제한 「원래대로」 — 그 버전 EXE 의 값(<see cref="ExeRules.MaxLevelGainKyle"/> 들)을 쓴다.</summary>
+    public const int OriginalCap = 0;
 
     /// <summary>
-    /// 최대 레벨 — 원작은 50(카일 · 워터 110), 리메이크는 모두 같은 값: 게임이 설정 「레벨 제한」(기본 40)을 넣는다. 안 넣으면 999(w-123).
+    /// 최대 레벨 — 게임이 설정 「레벨 제한」(기본 원래대로)을 넣고 모두 같은 값이다. 안 넣으면 999(w-123).
+    /// 「원래대로」면 EXE 값 — 원본은 40(카일 · 워터 99), 곡우는 제한 없음.
     /// 이미 넘은 사람은 깎지 않고 경험만 안 받는다. 256 이상은 세이브 +40 · +41 에(<see cref="HeroRecord.Level"/>).
     /// </summary>
     public static int LevelCap { get; set; } = 999;
-    public static int MaxLevel(Unit u) => LevelCap;
+    public int MaxLevel(Unit u) => LevelCap != OriginalCap ? LevelCap : Endless(IsKyle(u) ? Rules.MaxLevelGainKyle : Rules.MaxLevelGainOther);
+
+    /// <summary>이 레벨이 되면 남은 경험을 버린다 — 원작은 제한과 따로 둔다(원본 30, 카일 · 워터 99 · 곡우는 카일 · 워터만 110).</summary>
+    private int ResetLevel(Unit u) => LevelCap != OriginalCap ? LevelCap : Endless(IsKyle(u) ? Rules.MaxLevelResetKyle : Rules.MaxLevelResetOther);
+
+    private static bool IsKyle(Unit u) => u.FormId is 30 or 31;
+    private static int Endless(int level) => level < 0 ? int.MaxValue : level;
 
     /// <summary>
     /// 최대 HP · MP 상한 — 리메이크는 99999(사용자 요청, 버그 리포트 #13. 원작 칸은 +64~+71 의 16비트라 65535 가 끝이다).
@@ -361,7 +371,7 @@ public sealed partial class Battle
             notes.Add(new Notice($" 등급상승! Lv {u.Level}", NameLine(u)));
             notes.AddRange(LevelUp(u));
             sum -= need;
-            if (u.Level >= MaxLevel(u)) { sum = 0; break; }
+            if (u.Level >= MaxLevel(u) || u.Level == ResetLevel(u)) { sum = 0; break; }
         }
         u.Exp = sum;
         return notes;

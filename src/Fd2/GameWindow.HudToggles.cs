@@ -645,7 +645,7 @@ internal sealed partial class GameWindow
                     _settings.Save();
                     OpenTouchMenu(_menuIndex, page);
                 }, default));
-                Row(SetPlay, ($"레벨 제한  [{_settings.LevelCap}]", () =>
+                Row(SetPlay, ($"레벨 제한  [{LevelCapName(_settings.LevelCap)}]", () =>
                 {
                     NextLevelCap();
                     _settings.Save();
@@ -740,7 +740,7 @@ internal sealed partial class GameWindow
                     {
                         var notes = _battle.GainExp(eu, e);
                         EditCommit(eu);
-                        if (eu.Level >= Battle.LevelCap) Toast($"레벨 제한 {Battle.LevelCap} — 설정에서 바꿀 수 있습니다");
+                        if (eu.Level >= _battle.MaxLevel(eu)) Toast($"레벨 제한 {_battle.MaxLevel(eu)} — 설정에서 바꿀 수 있습니다");
                         if (notes.Count == 0) { OpenTouchMenu(_menuIndex, 4); return; }   // 최대 레벨 등 — 오르지 않음
                         int row = _menuIndex;
                         _menu.Clear();

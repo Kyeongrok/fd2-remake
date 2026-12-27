@@ -104,8 +104,18 @@ internal sealed class Settings
     /// <summary>난이도 — 적 능력치(최대 HP · MP · 공격 · 방어) % — 100 이 원작(제보 — 1.5배 · 2배로 올리고 싶다). 다음 전투부터 든다.</summary>
     public int EnemyStat { get; set; } = 100;
 
-    /// <summary>레벨 제한 — 40 · 45 · 50 · 999(버그 리포트 #32, 기본 40). 이미 넘은 동료는 그대로 두고 경험만 안 받는다.</summary>
-    public int LevelCap { get; set; } = 40;
+    /// <summary>레벨 제한 — 40 · 45 · 50 · 999 · 0(원래대로, EXE 값 — 기본, 버그 리포트 #32 · #37). 이미 넘은 동료는 그대로 두고 경험만 안 받는다.</summary>
+    public int LevelCap { get; set; } = Fd2.Data.Battle.OriginalCap;
+
+    /// <summary>예전 기본값 40 을 「원래대로」로 옮겼나 — 한 번만 옮겨, 그 뒤에 고른 40 은 그대로 둔다.</summary>
+    public bool LevelCapMoved { get; set; }
+
+    private static Settings MoveLevelCap(Settings s)
+    {
+        if (!s.LevelCapMoved && s.LevelCap == 40) s.LevelCap = Fd2.Data.Battle.OriginalCap;
+        s.LevelCapMoved = true;
+        return s;
+    }
 
     /// <summary>적 · 컴퓨터 아군 차례의 이동 속도 % — 100 이 원작(제보 — 뒤쪽 장은 적이 많아 기다림이 길다).</summary>
     public int EnemySpeed { get; set; } = 100;
@@ -167,8 +177,8 @@ internal sealed class Settings
         try
         {
             if (GameWindow.Offscreen) return new();
-            if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new();
-            return new() { FirstRun = true };
+            if (File.Exists(FilePath)) return MoveLevelCap(JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new());
+            return MoveLevelCap(new() { FirstRun = true });
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         return new();
