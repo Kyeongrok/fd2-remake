@@ -21,11 +21,11 @@ internal sealed partial class GameWindow
     private bool Talking => _talk.Count > 0;
 
     /// <summary>글 줄들을 얼굴 있는 대화 창 한 쪽에(레벨업처럼 대사 묶음에 없는 글) — 다 보면 after.</summary>
-    private void StartSay(IReadOnlyList<string> lines, int face, Action after)
+    private void StartSay(IReadOnlyList<string> lines, int face, Action after, int name = -1, int item = -1)
     {
         _talk.Clear();
         // 한 쪽에 다 — 창이 줄 수만큼 커진다(세 줄로 끊으면 공간이 남는데 넘겨야 했다, 사용자 요청)
-        if (lines.Count > 0) _talk.Add(new Dialogue.Page { Speaker = face, Name = "", Text = string.Join("\n", lines) });
+        if (lines.Count > 0) _talk.Add(new Dialogue.Page { Speaker = face, Name = "", Text = string.Join("\n", lines), NameLine = name, ItemLine = item });
         _talkPage = 0;
         _talkShown = 0;
         _talkSkip = 0;
@@ -241,7 +241,12 @@ internal sealed partial class GameWindow
         }
 
         int ty = by + (narrow ? 10 : 16);
-        if (name.Length > 0)
+        if (page.NameLine >= 0 && NameImage(page.NameLine, Math.Max(1, (g * 3 + 2) / 4), 0xFFFFE070) is { } own)
+        {
+            DrawText(own, textX, ty);
+            ty += own.H + 8;
+        }
+        else if (name.Length > 0)
         {
             // 몬스터 · 장면 사람은 「몬스터 29」 대신 원작 이름 표(FDTXT 0 의 번호+1 줄)의 이름을 원본 글꼴로
             var n = page.Name == null && page.Speaker >= CharacterNames.Heroes && NameImage(page.Speaker + 1, Math.Max(1, (g * 3 + 2) / 4), 0xFFFFE070) is { W: > 1 } original
@@ -251,11 +256,18 @@ internal sealed partial class GameWindow
         }
 
         int left = (int)_talkShown;
-        foreach (var line in textLines ?? [])
+        for (int i = 0; i < (textLines?.Count ?? 0); i++)
         {
             if (left <= 0) break;
+            string line = textLines![i];
             var img = Text.Render(left >= line.Length ? line : line[..left], textSize, 0xFFFFFFFF, bold: false);
-            DrawText(img, textX, ty);
+            int x = textX;
+            if (i == textLines.Count - 1 && page.ItemLine >= 0 && NameImage(page.ItemLine, MenuNameScale(textSize), 0xFFFFE070) is { } thing)
+            {
+                DrawText(thing, x, ty + (img.H - thing.H) / 2);
+                x += thing.W + textSize / 3;
+            }
+            DrawText(img, x, ty);
             left -= line.Length + 1;   // 줄 사이의 띄어쓰기 한 칸
             ty += textLineH;
         }

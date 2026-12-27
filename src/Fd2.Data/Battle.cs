@@ -23,7 +23,7 @@ public sealed record StrikeResult(bool Hit, bool Critical, int Damage, bool Pois
 /// <summary>
 /// 알림 한 줄 — Name 은 이름 표(FDTXT 0) 줄 번호(-1 없음)로, 원본 글꼴로 Text 앞에 그린다. Talk 는 보일 대사 묶음(-1 없음).
 /// </summary>
-public sealed record Notice(string Text, int Name = -1, int Talk = -1, int Event = -1, IReadOnlyList<string>? Say = null, int Face = -1);
+public sealed record Notice(string Text, int Name = -1, int Talk = -1, int Event = -1, IReadOnlyList<string>? Say = null, int Face = -1, int SayItem = -1);
 
 /// <summary>
 /// 전투 규칙 — 분석-전투(FD2.EXE sub_1A30B · sub_1ECC7 · sub_2F7B6 · sub_1E292 · sub_1A866 · sub_205BE …)를 옮긴 것.

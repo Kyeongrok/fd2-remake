@@ -64,7 +64,8 @@ public partial class MainActivity : Activity
         GameWindow.VersionAdder = () => RunOnUiThread(ShowAddVersion);
         GameWindow.VersionDeletable = IsAppVersion;
         GameWindow.VersionDeleter = (name, dir, done) => RunOnUiThread(() => AskDeleteVersion(name, dir, done));
-        GameWindow.BugAsker = (summary, send) => RunOnUiThread(() => AskBug(summary, send));
+        GameWindow.BugAsker = (summary, send, mine, openMine) => RunOnUiThread(() => AskBug(summary, send, mine, openMine));
+        GameWindow.MyBugsShower = text => RunOnUiThread(() => ShowMyBugs(text));   // 내 리포트(w-198)
         GameWindow.SaveSharer = (files, title, note) => RunOnUiThread(() => SaveShare.Share(this, files, title, note));   // 불러오기 「세이브 보내기」(w-169)
         GameWindow.LineAsker = (title, message, hint, done) => RunOnUiThread(() => AskLine(title, message, hint, done));   // 코드로 받기(w-171)
         GameWindow.CodeShower = (code, message) => RunOnUiThread(() => ShowCode(code, message));

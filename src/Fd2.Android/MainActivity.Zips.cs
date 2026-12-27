@@ -121,18 +121,38 @@ public partial class MainActivity
     }
 
     /// <summary>게임 메뉴의 「버그 리포트」 — 여러 줄 글 칸과 함께 보낼 것 요약, 보내기를 누르면 send(글).</summary>
-    private void AskBug(string summary, Action<string> send)
+    private void AskBug(string summary, Action<string> send, string mine, Action openMine)
     {
         var box = new EditText(this) { Hint = "무엇이 어떻게 잘못됐는지 적어 주세요(어디서 · 무엇을 했더니 · 어떻게 됐나)" };
         box.SetMinLines(4);
         box.Gravity = GravityFlags.Top | GravityFlags.Start;
-        new AlertDialog.Builder(this)
+        var dlg = new AlertDialog.Builder(this)
             .SetTitle("버그 리포트")!
             .SetMessage(summary)!
             .SetView(box)!
             .SetPositiveButton("보내기", (_, _) => { if (box.Text is { Length: > 0 } t) send(t); })!
             .SetNegativeButton("취소", (_, _) => { })!
-            .Show();
+            .SetNeutralButton(mine, (_, _) => { })!
+            .Show()!;
+        // 「내 리포트」는 쓰던 글을 그대로 두고 위에 뜬다 — 창이 닫히지 않게 누름을 갈아 끼운다
+        dlg.GetButton((int)Android.Content.DialogButtonType.Neutral)!.SetOnClickListener(new ClickListener(openMine));
+    }
+
+    private sealed class ClickListener(Action click) : Java.Lang.Object, View.IOnClickListener
+    {
+        public void OnClick(View? v) => click();
+    }
+
+    /// <summary>내 리포트 — 바로 뜨고 받는 대로 글을 채운다(w-198).</summary>
+    private async void ShowMyBugs(Task<string> text)
+    {
+        var dlg = new AlertDialog.Builder(this)
+            .SetTitle("내 리포트")!
+            .SetMessage("불러오는 중…")!
+            .SetPositiveButton("닫기", (_, _) => { })!
+            .Show()!;
+        string got = await text;
+        if (dlg.IsShowing) dlg.SetMessage(got);
     }
 
     /// <summary>한 줄 글 넣기 — 세이브 코드 받기(w-171). 영문 대문자 · 숫자 자판.</summary>

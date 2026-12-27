@@ -6,7 +6,8 @@
 - 주소: `https://fd2-remake.oceanfog1.workers.dev`
 - `POST /v1/bug` — `{ v: 1, install, version, text, context }`. 글 8000자 · context 32KB · 몸 48KB 까지. 설치 하나가 한 시간에 10 건(모두 합쳐 300 건)을 넘으면 429. `{ ok, id }`.
 - `GET /v1/bugs?since=<id>&status=new&limit=100` — 관리자만(`Authorization: Bearer <BUG_ADMIN_KEY>`). `status=all` 이면 모두.
-- `POST /v1/bugs/<id>/status` `{ status, note }` — 관리자만. status 는 new · seen · fixed · wontfix · dup …
+- `POST /v1/bugs/<id>/status` `{ status, note, reply }` — 관리자만. status 는 new · seen · fixed · wontfix · dup … note 는 관리자끼리만 보는 메모, reply 는 보낸 사람에게 보이는 답(2000자까지, 빈 글이면 지운다, 안 주면 그대로).
+- `GET /v1/bugs/mine?install=<설치 번호>` — 그 설치가 보낸 리포트의 상태 · 답(최근 50건). 게임의 「버그 리포트」 → 「내 리포트」가 읽고, 켤 때 새 답이 있으면 알린다.
 
 `context` 에 게임이 붙이는 것: 게임 버전 · OS · 플랫폼(windows · android) · 모바일 화면 · 그릴 판 크기 · 자료 폴더 이름 · 화면(타이틀 · 게임 …) · 몇 장 · 몇 턴 · 전투 상태 ·
 오류 기록(`crash.txt`)의 끝 100줄. 경로의 사용자 폴더 · 이름은 `%USERPROFILE%` · `<user>` 로 바꿔 보낸다. 이름 · 계정 · IP 는 적지 않는다.
@@ -18,6 +19,7 @@
 ./bugs.ps1 -Status all                  # 모두
 ./bugs.ps1 -Id 3                        # 하나를 자세히(오류 기록 끝까지)
 ./bugs.ps1 -Mark 3 -Status fixed -Note "v0.14.7 에서 고침"
+./bugs.ps1 -Mark 3 -Status seen -Reply "설정을 확인해 주세요"   # 보낸 사람에게 보이는 답
 ```
 
 웹으로는 창세기전3 대시보드(`https://war-of-genesis-stats.oceanfog1.workers.dev/dashboard`)의 「버그 리포트」 탭에서 함께 본다 — 그쪽 worker 가 이 D1 을 `FD2_DB` 로 읽고, 열쇠는 그쪽 것(`~\.dueldx-bug-admin-key`)을 쓴다.

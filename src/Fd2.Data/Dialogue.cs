@@ -28,6 +28,9 @@ public static class Dialogue
 
         /// <summary>이름 — 비면 Speaker 의 원작 이름.</summary>
         public string? Name;
+
+        /// <summary>창 위 이름 · 보통 글(Text) 마지막 줄 앞에 원본 글꼴로 그릴 이름 표 줄(버전마다 이름이 달라 글로 적지 않는다) — 없으면 -1.</summary>
+        public int NameLine = -1, ItemLine = -1;
     }
 
     /// <summary>장면 scene 의 대사 묶음들 — 묶음마다 쪽들.</summary>

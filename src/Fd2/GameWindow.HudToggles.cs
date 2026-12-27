@@ -459,17 +459,48 @@ internal sealed partial class GameWindow
             if (i == _menuIndex) FillRect(0, rect.Y, _clientW, rowH - 1, 0xFF34447E);
             FillRect(0, rect.Y + rowH - 1, _clientW, 1, 0xFF2C3768);
             string label = _menu[i].Label;
-            if (_menuGlyphs.ContainsKey(i))
+            if (_editRows.TryGetValue(i, out var who))
+            {
+                // 에디트의 동료 — 왼쪽에 초상화(왼쪽 위에 레벨), 오른쪽에 이름 · 경험치(파티 · 장비 목록과 같은 꼴)
+                int side = rowH - 2 * U(3), fy = rect.Y + U(3), x = m;
+                if (FaceImage(who.Icon, side) is { } face) { DrawText(face, m, fy); x += face.W + U(8); }
+                else x += side + U(8);
+                var lv = Text.Render($"Lv{who.Level}", small, 0xFFFFFFFF);
+                FillRect(m, fy, lv.W + U(6), lv.H, 0xC0101830);
+                DrawText(lv, m + U(3), fy);
+                var ex = Text.Render($"EX {who.Exp:00}", small, 0xFFC4CAE6, bold: false);
+                var name = NameImage(_menuGlyphs[i], MenuNameScale(U(20)), 0xFFFFE070);
+                int ny = rect.Y + (rowH - (name?.H ?? 0) - U(4) - ex.H) / 2;
+                if (name != null) DrawText(name, x, ny);
+                DrawText(ex, x, ny + (name?.H ?? 0) + U(4));
+            }
+            else if (_menuGlyphs.ContainsKey(i))
             {
                 var img = MenuRow(label, i, body);
                 DrawText(img, m, rect.Y + (rowH - img.H) / 2);
             }
-            else if (MobileRows.TryGetValue(label, out var r) && _mobilePage is 0 or 2)
+            else if (_mobilePage is 0 or 2)
             {
+                // 왼쪽 아이콘 + 이름 + 작은 설명. 「버그 리포트  [새 답 2]」 꼴의 값은 오른쪽에
+                int cut = label.IndexOf("  [", StringComparison.Ordinal);
+                string key = cut >= 0 ? label[..cut] : label;
+                int x = m;
+                if (MenuIcons.Get(key, U(36)) is { } icon)
+                {
+                    DrawText(icon, m, rect.Y + (rowH - icon.H) / 2);
+                    x += icon.W + U(14);
+                }
+                var r = MobileRows.TryGetValue(key, out var known) ? known : (Name: key, Sub: "");
                 var name = Text.Render(r.Name, body, 0xFFEEF0FF);
-                var note = Text.Render(r.Sub, small, 0xFFC4CAE6, bold: false);
-                DrawText(name, m, rect.Y + (rowH - name.H - note.H) / 2);
-                DrawText(note, m, rect.Y + (rowH - name.H - note.H) / 2 + name.H);
+                var note = r.Sub.Length > 0 ? Text.Render(r.Sub, small, 0xFFC4CAE6, bold: false) : null;
+                int ny = rect.Y + (rowH - name.H - (note?.H ?? 0)) / 2;
+                DrawText(name, x, ny);
+                if (note != null) DrawText(note, x, ny + name.H);
+                if (cut >= 0)
+                {
+                    var v = Text.Render(label[(cut + 3)..].TrimEnd(']'), U(14), 0xFFE8C870);
+                    DrawText(v, _clientW - m - v.W, rect.Y + (rowH - v.H) / 2);
+                }
             }
             else
             {
@@ -536,6 +567,9 @@ internal sealed partial class GameWindow
     /// <summary>폰 설정의 고해상도 줄 이름.</summary>
     private const string HiResRow = "고해상도(4배, 폰에서 차례로 만듦 · 느림)";
 
+    /// <summary>모바일 메뉴에서 동료를 보이는 줄(에디트) — 줄 번호 → 그 사람. 초상화와 레벨을 그린다.</summary>
+    private readonly Dictionary<int, Unit> _editRows = new();
+
     /// <summary>에디트에서 고른 사람.</summary>
     private Unit? _editUnit;
 
@@ -551,6 +585,7 @@ internal sealed partial class GameWindow
         _stage = MenuStage.Mobile;
         _mobilePage = page;
         _menu.Clear();
+        _editRows.Clear();
         _menuGlyphs.Clear(); _menuIcons.Clear();
         void Close() => CloseTouchMenu();
         void Toggle(string label, bool on, Action flip) =>
@@ -573,9 +608,9 @@ internal sealed partial class GameWindow
             case SetPlay or SetSpeed or SetView or SetControl:
                 // 줄마다 묶음을 달아 두고 지금 쪽 것만 넣는다
                 void Row(int group, (string, Action, (int, int, int, int)) row) { if (group == page) _menu.Add(row); }
-                Row(SetView, ($"고를 때 확대  [{(_settings.TouchFocusZoom ? "켬" : "끔")}]", () =>
+                Row(SetView, ($"고를 때 확대  [{(_settings.TouchPickZoom ? "켬" : "끔")}]", () =>
                 {
-                    _settings.TouchFocusZoom = !_settings.TouchFocusZoom;
+                    _settings.TouchPickZoom = !_settings.TouchPickZoom;
                     _settings.Save();
                     OpenTouchMenu(_menuIndex, page);
                 }, default));
@@ -727,11 +762,13 @@ internal sealed partial class GameWindow
                 {
                     var who = u;
                     _menuGlyphs[_menu.Count] = Battle.NameLine(u);
+                    _editRows[_menu.Count] = u;
                     _menu.Add(($"Lv {u.Level}  EX {u.Exp:00}  ", () => { _editUnit = who; OpenTouchMenu(0, 4); }, default));
                 }
                 break;
             case 4 when _editUnit is { } eu:
                 _menuGlyphs[_menu.Count] = Battle.NameLine(eu);
+                _editRows[_menu.Count] = eu;
                 _menu.Add(($"Lv {eu.Level}  EX {eu.Exp:00} — ", () => { }, default));
                 foreach (int add in new[] { 10, 50, 100 })
                 {
@@ -768,7 +805,7 @@ internal sealed partial class GameWindow
                 _menu.Add(("설정", () => OpenTouchMenu(0, 2), default));
                 if (!_touchFromTown) _menu.Add(("시스템 메뉴", OpenSystemMenu, default));   // 턴 끝 · 전황 기록은 싸움 것
                 _menu.Add(("에디트 — 돈 · 경험치 · 아이템", () => OpenTouchMenu(0, 3), default));
-                _menu.Add(("버그 리포트", () => { Close(); OpenBugReport(); }, default));
+                _menu.Add((_bugUnread > 0 ? $"버그 리포트  [새 답 {_bugUnread}]" : "버그 리포트", () => { Close(); OpenBugReport(); }, default));
                 _menu.Add(("타이틀로", () => OpenTouchMenu(1, 5), default));   // 메뉴에서 타이틀로 갈 길이 없었다(사용자 요청) — 한 번 묻는다
                 break;
             case 5:

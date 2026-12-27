@@ -133,6 +133,7 @@ internal sealed partial class GameWindow
         _running = true;
         SetLevelCap(_settings.LevelCap);
         UploadBugs();   // 지난번에 못 보낸 버그 리포트가 있으면 뒤에서 보낸다
+        CheckBugReplies();   // 보낸 리포트에 새 답이 왔나(w-198)
         PlayStartup();   // 지난번 끝내지 못한 판 · 못 보낸 플레이 통계
         LoadScene(0);
         if (PickVersionFirst && !Offscreen && OpenVersions(StartOpeningOrTitle, min: 2)) return;
@@ -324,24 +325,51 @@ internal sealed partial class GameWindow
     /// <summary>글 · 창(HUD) 크기를 정하는 배율 — 지도 배율과 따로. 폰은 두 손가락으로 지도만 키우고 글은 그대로 둔다.</summary>
     private int HudZoom => TouchUi ? Math.Max(3, Math.Min(_clientW, _clientH) / 180) : _zoom;   // 폰은 메뉴 · 글을 크게 — 화면 짧은 쪽을 따라(1080 폭 폰이면 가로 · 세로 모두 6배, 사용자 요청)
 
-    private const int MinTouchZoom = 1, MaxTouchZoom = 4, MaxFocusZoom = 6;
+    private const int MinTouchZoom = 1, MaxTouchZoom = 4, MaxFocusZoom = 5;
 
-    /// <summary>폰 「고를 때 확대」 — 우리 편을 고르거나 걸은 뒤 메뉴 · 대상 고르기 동안 지도를 두 배로(사용자 요청). 끝내거나 물리면 돌아온다.</summary>
+    /// <summary>
+    /// 폰 「고를 때 확대」 — 우리 편을 고르면 지도를 한 단계 당기고 그 사람을 가운데로, 행동을 마치거나 물리면 원래 배율로(사용자 요청).
+    /// 다른 아군으로 바꿔 고르거나, 걸어서 자리가 바뀌면 다시 가운데로. 그 사이에 끈 지도는 그대로 둔다.
+    /// </summary>
     private bool _focusZoom;
+
+    /// <summary>고를 때 확대가 당긴 단계 — 고를 때마다 1 에서 시작하고, 고르는 동안 두 손가락으로 바꾼다(저장된 배율은 그대로).</summary>
+    private int _focusStep = 1;
+
+    private Unit? _focusWho;
+    private (int X, int Y) _focusAt;
 
     private void UpdateFocusZoom()
     {
-        var who = _actor;
-        bool want = TouchUi && _settings.TouchFocusZoom && InBattle && !_enemyPhase && who != null
-                    && _bs is BattleState.Select or BattleState.Moving or BattleState.Menu or BattleState.Target;
-        if (want == _focusZoom) return;
-        _focusZoom = want;
-        Layout();
-        var at = who ?? _selected;
-        if (at == null) return;
+        bool can = TouchUi && _settings.TouchPickZoom && InBattle && !_enemyPhase;
+        var who = can && _bs is BattleState.Select or BattleState.Moving or BattleState.Menu or BattleState.Target ? _actor : null;
+        // 고른 것이 풀려도 때리는 장면 · 마법 · 결과 알림이 끝날 때까지는 당긴 채로 — 행동이 끝나면 고르기(Select)로 돌아온다
+        bool acting = can && _focusZoom && (_bs is BattleState.CutIn or BattleState.Fx or BattleState.Banner || _bs == BattleState.Menu && _stage == MenuStage.Ask);
+        if (who == null && acting) return;
+        if (who == null)
+        {
+            if (!_focusZoom) return;
+            _focusZoom = false;
+            Layout();
+            if (_focusWho is { } last && InBattle) CenterOn(last);
+            _focusWho = null;
+            return;
+        }
+        if (!_focusZoom)
+        {
+            (_focusZoom, _focusStep, _focusWho) = (true, 1, null);
+            Layout();
+        }
+        if (who.Moving || who.Path.Count > 0 || who == _focusWho && _focusAt == (who.X, who.Y)) return;
+        (_focusWho, _focusAt) = (who, (who.X, who.Y));
+        CenterOn(who);
+    }
+
+    private void CenterOn(Unit u)
+    {
         int mw = _scene.Width * T, mh = _scene.Height * T;
-        _camX = mw <= _boardW ? (mw - _boardW) / 2 : Math.Clamp((int)(at.DrawX * T) + T / 2 - _boardW / 2, -CamOver, mw - _boardW + CamOver);
-        _camY = mh <= _boardH ? (mh - _boardH) / 2 : Math.Clamp((int)(at.DrawY * T) + T / 2 - _boardH / 2, -CamOver, mh - _boardH + CamOver);
+        _camX = mw <= _boardW ? (mw - _boardW) / 2 : Math.Clamp((int)(u.DrawX * T) + T / 2 - _boardW / 2, -CamOver, mw - _boardW + CamOver);
+        _camY = mh <= _boardH ? (mh - _boardH) / 2 : Math.Clamp((int)(u.DrawY * T) + T / 2 - _boardH / 2, -CamOver, mh - _boardH + CamOver);
     }
 
     /// <summary>
@@ -349,12 +377,12 @@ internal sealed partial class GameWindow
     /// </summary>
     internal void PinchZoom(int step)
     {
-        int z = Math.Clamp(_zoom + step, MinTouchZoom, MaxTouchZoom);
-        if (!TouchUi || z == _zoom || _focusZoom) return;   // 고를 때 확대 중에는 배율을 그대로(저장된 배율이 두 배로 바뀌지 않게)
+        int z = Math.Clamp(_zoom + step, MinTouchZoom, _focusZoom ? MaxFocusZoom : MaxTouchZoom);
+        if (!TouchUi || z == _zoom) return;
         PointerAbort();
         int cx = _camX + _boardW / 2, cy = _camY + _boardH / 2;
-        _settings.TouchZoom = z;
-        _settings.Save();
+        if (_focusZoom) _focusStep += z - _zoom;   // 고르는 동안만 — 끝나면 저장된 배율로 돌아간다
+        else { _settings.TouchZoom = z; _settings.Save(); }
         Layout();
         if (_scene == null) return;
         int mw = _scene.Width * T, mh = _scene.Height * T;
@@ -369,7 +397,7 @@ internal sealed partial class GameWindow
         _zoom = _settings.Zoom > 0 ? _settings.Zoom : auto;
         // 폰은 화면이 낮아 1배면 지도가 작다 — 기본 2배로 키워 사람 둘레를 보이고 카메라가 따라간다. 두 손가락으로 1~4배(PinchZoom)
         if (TouchUi) _zoom = Math.Clamp(_settings.TouchZoom, MinTouchZoom, MaxTouchZoom);
-        if (TouchUi && _focusZoom) _zoom = Math.Min(_zoom * 2, MaxFocusZoom);   // 고를 때 확대
+        if (TouchUi && _focusZoom) _zoom = Math.Clamp(_zoom + _focusStep, MinTouchZoom, MaxFocusZoom);   // 고를 때 확대
         int bw = Math.Max(1, _clientW / _zoom), bh = Math.Max(1, _clientH / _zoom);
         _offX = (_clientW - bw * _zoom) / 2;
         _offY = (_clientH - bh * _zoom) / 2;

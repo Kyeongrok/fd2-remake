@@ -358,7 +358,7 @@ internal sealed partial class GameWindow
         if (n.Say != null)
         {
             _bs = BattleState.Talk;
-            StartSay(n.Say, n.Face, () => ShowNotices(rest, after));
+            StartSay(n.Say, n.Face, () => ShowNotices(rest, after), n.Name, n.SayItem);
             return;
         }
         if (n.Event >= 0)

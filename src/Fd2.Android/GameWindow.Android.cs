@@ -27,10 +27,15 @@ internal sealed partial class GameWindow
 
     partial void LockOrientation(int kind) => ScreenLocker?.Invoke(kind);
 
-    /// <summary>버그 리포트 글 쓰는 창(요약, 보내기) — MainActivity 가 채운다.</summary>
-    internal static Action<string, Action<string>>? BugAsker;
+    /// <summary>버그 리포트 글 쓰는 창(요약, 보내기, 「내 리포트」 단추 글, 내 리포트 열기) — MainActivity 가 채운다.</summary>
+    internal static Action<string, Action<string>, string, Action>? BugAsker;
 
-    private partial void AskBugText(string summary, Action<string> send) => BugAsker?.Invoke(summary, send);
+    private partial void AskBugText(string summary, Action<string> send) => BugAsker?.Invoke(summary, send, MyBugsLabel, OpenMyBugs);
+
+    /// <summary>「내 리포트」 창(글 — 받는 대로 채운다) — MainActivity 가 채운다.</summary>
+    internal static Action<Task<string>>? MyBugsShower;
+
+    private partial void ShowMyBugs(Task<string> text) => MyBugsShower?.Invoke(text);
 
     /// <summary>폴더 하나 더 가져오기 — MainActivity 가 채운다.</summary>
     internal static Action? VersionAdder;

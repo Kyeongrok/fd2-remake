@@ -7,6 +7,7 @@
   ./bugs.ps1 -Status all -Since 40        # 40 번 뒤의 모든 리포트
   ./bugs.ps1 -Id 42                       # 42 번 하나를 자세히(오류 기록 끝까지)
   ./bugs.ps1 -Mark 42 -Status fixed -Note "v1.0.43 에서 고침"
+  ./bugs.ps1 -Mark 42 -Status seen -Reply "설정을 확인해 주세요"   # 보낸 사람이 게임의 「내 리포트」에서 보는 답(빈 글이면 지운다)
   ./bugs.ps1 -Url http://127.0.0.1:8833 -KeyFile .\test-key.txt   # 로컬 wrangler dev 에 대고
 
   관리자 열쇠는 -KeyFile(기본 ~\.fd2-bug-admin-key) 의 첫 줄 — worker 비밀 BUG_ADMIN_KEY 와 같은 값.
@@ -16,6 +17,7 @@ param(
   [int]$Mark = 0,
   [string]$Status = '',
   [string]$Note,
+  [string]$Reply,
   [int]$Since = 0,
   [int]$Id = 0,
   [int]$Limit = 100,
@@ -48,6 +50,7 @@ if ($Mark -gt 0) {
   if (-not $Status) { throw "-Status 를 주세요 (new · seen · fixed · wontfix · dup …)" }
   $body = @{ status = $Status }
   if ($PSBoundParameters.ContainsKey('Note')) { $body.note = $Note }
+  if ($PSBoundParameters.ContainsKey('Reply')) { $body.reply = $Reply }
   $r = Call 'POST' "/v1/bugs/$Mark/status" $body
   Write-Output "#$($r.id) → $($r.status)"
   return
@@ -76,6 +79,7 @@ foreach ($b in $bugs) {
     else { Write-Output ("   오류 기록({0}줄): {1}" -f $lines.Count, (($lines | Where-Object { $_.Trim() } | Select-Object -First 2) -join ' / ')) }
   }
   if ($b.note) { Write-Output ("   메모: " + $b.note) }
+  if ($b.reply) { Write-Output ("   답(보낸 사람에게 보임): " + $b.reply) }
   Write-Output ""
   ($b.text -split "`n") | ForEach-Object { Write-Output "   $_" }
   Write-Output ""

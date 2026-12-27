@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS bug_reports (
   text       TEXT NOT NULL,              -- 사용자가 쓴 글(8000자까지)
   context    TEXT NOT NULL,              -- 게임이 붙인 것(JSON: 버전 · 기기 · 화면 · 장면 · 턴 · 오류 기록 끝)
   status     TEXT NOT NULL DEFAULT 'new',-- new · seen · fixed · wontfix · dup …
-  note       TEXT                        -- 고친 사람의 메모
+  note       TEXT,                       -- 고친 사람의 메모(관리자끼리만)
+  reply      TEXT                        -- 보낸 사람에게 보이는 답(게임의 「내 리포트」, migrations/0005_bug_reply.sql)
 );
 
 CREATE INDEX IF NOT EXISTS bug_reports_install ON bug_reports (install, created_at);

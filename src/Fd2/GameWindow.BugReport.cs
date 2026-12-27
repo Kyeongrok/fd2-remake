@@ -56,6 +56,9 @@ internal sealed partial class GameWindow
     /// <summary>글 쓰는 창 — 플랫폼마다(PC WinForms · 안드로이드 AlertDialog). 보내기를 누르면 send(글).</summary>
     private partial void AskBugText(string summary, Action<string> send);
 
+    /// <summary>「내 리포트」 창 — 바로 뜨고, 글은 받는 대로 채운다(플랫폼마다).</summary>
+    private partial void ShowMyBugs(Task<string> text);
+
     /// <summary>메뉴의 「버그 리포트」.</summary>
     private void OpenBugReport()
     {
@@ -72,6 +75,7 @@ internal sealed partial class GameWindow
         try
         {
             Directory.CreateDirectory(BugQueue);
+            lock (BugGate) { var seen = LoadBugSeen(); seen.None = false; SaveBugSeen(seen); }   // 이제 보낸 것이 있다 — 켤 때 답을 본다
             var body = new { v = 1, install = InstallId(), version = AppVersion, text, context };
             File.WriteAllText(Path.Combine(BugQueue, $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.json"), JsonSerializer.Serialize(body));
         }
@@ -137,6 +141,110 @@ internal sealed partial class GameWindow
         {
             return false;
         }
+    }
+
+    // ── 내 리포트(w-198) — 이 설치가 보낸 리포트의 상태와, 만든 사람이 단 답 ──
+
+    /// <summary>받는 곳 <c>GET /v1/bugs/mine</c> 이 주는 한 건.</summary>
+    private sealed record MyBug(int Id, DateTime CreatedAt, string Version, string Text, string Status, string Reply);
+
+    /// <summary>본 답 — 리포트 번호 → 그때 본 답. <see cref="None"/> 이면 보낸 리포트가 없어 켤 때 묻지 않는다.</summary>
+    private sealed class BugSeen
+    {
+        public bool None { get; set; }
+        public Dictionary<int, string> Replies { get; set; } = new();
+    }
+
+    private static string BugSeenFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fd2", "bug-replies.json");
+
+    /// <summary>아직 안 본 답의 수 — 메뉴와 「내 리포트」 단추에 붙는다.</summary>
+    private volatile int _bugUnread;
+
+    private string MyBugsLabel => _bugUnread > 0 ? $"내 리포트 (새 답 {_bugUnread})" : "내 리포트";
+
+    private static BugSeen LoadBugSeen()
+    {
+        try { if (File.Exists(BugSeenFile)) return JsonSerializer.Deserialize<BugSeen>(File.ReadAllText(BugSeenFile)) ?? new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return new();
+    }
+
+    private static void SaveBugSeen(BugSeen seen)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(BugSeenFile)!);
+            File.WriteAllText(BugSeenFile, JsonSerializer.Serialize(seen));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>이 설치가 보낸 리포트(새것부터) — 못 받으면 null.</summary>
+    private static async Task<List<MyBug>?> FetchMyBugs(string url, string install)
+    {
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var doc = JsonDocument.Parse(await http.GetStringAsync($"{url.TrimEnd('/')}/v1/bugs/mine?install={Uri.EscapeDataString(install)}"));
+            return doc.RootElement.GetProperty("bugs").EnumerateArray().Select(b => new MyBug(
+                b.GetProperty("id").GetInt32(), b.GetProperty("created_at").GetDateTime().ToLocalTime(), b.GetProperty("version").GetString() ?? "",
+                b.GetProperty("text").GetString() ?? "", b.GetProperty("status").GetString() ?? "", b.GetProperty("reply").GetString() ?? "")).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>켤 때 — 보낸 리포트에 안 본 답이 있으면 알린다(볼 때까지 켤 때마다). 보낸 것이 없는 설치는 한 번만 묻고 만다.</summary>
+    private void CheckBugReplies()
+    {
+        if (Offscreen || !Guid.TryParse(_settings.InstallId, out _)) return;
+        lock (BugGate) if (LoadBugSeen().None) return;
+        string url = BugUrl, install = _settings.InstallId;
+        _ = Task.Run(async () =>
+        {
+            if (await FetchMyBugs(url, install) is not { } bugs) return;
+            int unread;
+            lock (BugGate)
+            {
+                var seen = LoadBugSeen();
+                // 못 보내고 줄에 서 있는 것이 있으면 아직 「없음」이 아니다
+                if (bugs.Count == 0 && !(Directory.Exists(BugQueue) && Directory.EnumerateFiles(BugQueue, "*.json").Any())) { seen.None = true; SaveBugSeen(seen); }
+                unread = bugs.Count(b => IsNewReply(b, seen));
+            }
+            _bugUnread = unread;
+            if (unread > 0) Toast("버그 리포트에 답이 왔습니다 — 메뉴 「버그 리포트」 → 「내 리포트」");
+        });
+    }
+
+    private static bool IsNewReply(MyBug b, BugSeen seen) => b.Reply.Length > 0 && seen.Replies.GetValueOrDefault(b.Id) != b.Reply;
+
+    /// <summary>「내 리포트」를 연다 — 보여 준 답은 본 것으로 적는다.</summary>
+    private void OpenMyBugs()
+    {
+        string url = BugUrl, install = InstallId();
+        ShowMyBugs(Task.Run(async () =>
+        {
+            if (await FetchMyBugs(url, install) is not { } bugs) return "지금은 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 열어 주세요.";
+            if (bugs.Count == 0) return "보낸 리포트가 없습니다.";
+            string text;
+            lock (BugGate)
+            {
+                var seen = LoadBugSeen();
+                text = string.Join("\n\n────────────\n\n", bugs.Select(b => MyBugText(b, IsNewReply(b, seen))));
+                foreach (var b in bugs.Where(b => b.Reply.Length > 0)) seen.Replies[b.Id] = b.Reply;
+                SaveBugSeen(seen);
+            }
+            _bugUnread = 0;
+            return text;
+        }));
+    }
+
+    private static string MyBugText(MyBug b, bool fresh)
+    {
+        string status = b.Status switch { "new" => "보냄", "seen" => "확인함", "fixed" => "고침", "wontfix" => "고치지 않음", "dup" => "같은 제보 있음", _ => b.Status };
+        return $"#{b.Id} · {b.CreatedAt:yyyy-MM-dd HH:mm} · v{b.Version} · {status}\n{b.Text}" + (b.Reply.Length > 0 ? $"\n\n▶ {(fresh ? "새 답" : "답")}: {b.Reply}" : "");
     }
 
     /// <summary>설치할 때 만든 무작위 번호 — 설정에 둔다.</summary>

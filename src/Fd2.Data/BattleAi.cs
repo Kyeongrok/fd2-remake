@@ -433,7 +433,7 @@ public sealed class BattleAi(Battle battle)
 
     /// <summary>
     /// 상자 훔치기 — 장면 정보의 상자 k 의 (종류, 값)을 들고(+49 · +50), 상자를 연 것으로 하고, 갈래 7(달아남)로 바꾼다.
-    /// 알림 글을 돌려준다.
+    /// 무엇을 얻었는지 얼굴 있는 대화창으로 보일 알림을 돌려준다(사용자 요청).
     /// </summary>
     public Notice Steal(Unit u, int k)
     {
@@ -443,6 +443,13 @@ public sealed class BattleAi(Battle battle)
         battle.OpenedChests.Add(k);
         Scene.ShowOpenedChests(battle.OpenedChests);   // 털린 보석상자도 연 그림으로(버그 리포트 #20)
         u.AiByte = u.AiByte & 0xF0 | 7;
-        return new Notice(" 이(가) 상자를 털었다", Battle.NameLine(u));
+        List<string> say = kind switch
+        {
+            0 => ["상자를 털었다!", "획득!"],   // 물건 이름은 마지막 줄 앞에 원본 글꼴로(SayItem)
+            1 when value > 0 => ["상자를 털었다!", $"돈 {value:N0} 획득!"],
+            1 => ["상자를 털었다!", "빈 상자였다."],
+            _ => ["상자를 털었다!"],
+        };
+        return new Notice("", Battle.NameLine(u), Say: say, Face: u.Icon, SayItem: kind == 0 ? 181 + value : -1);
     }
 }
