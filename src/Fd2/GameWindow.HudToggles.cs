@@ -565,7 +565,7 @@ internal sealed partial class GameWindow
     private static readonly (string Name, int Page)[] SettingGroups = [("게임 진행", SetPlay), ("속도 · 연출", SetSpeed), ("화면", SetView), ("조작 · 소리 · 기타", SetControl)];
 
     /// <summary>폰 설정의 고해상도 줄 이름.</summary>
-    private const string HiResRow = "고해상도(4배, 폰에서 차례로 만듦 · 느림)";
+    private const string HiResRow = "고해상도(4배 · 느리고 배터리를 많이 씁니다)";
 
     /// <summary>모바일 메뉴에서 동료를 보이는 줄(에디트) — 줄 번호 → 그 사람. 초상화와 레벨을 그린다.</summary>
     private readonly Dictionary<int, Unit> _editRows = new();

@@ -78,6 +78,22 @@ internal sealed class HiRes
     internal volatile bool Enabled;
     internal volatile string Status = "";
     private volatile bool _running;
+
+    /// <summary>지금 장 것만 만든다(폰) — 나머지 장까지 만들면 몇 시간씩 CPU 를 써 배터리와 발열이 컸다(버그 리포트 #39).</summary>
+    internal bool OnlyCurrent { get; init; }
+
+    /// <summary>닫히면 만들기가 조각 사이에서 기다린다 — 앱이 뒤로 간 동안(만들던 그림은 그대로 두고 돌아오면 잇는다).</summary>
+    private readonly ManualResetEventSlim _go = new(true);
+
+    internal void Pause(bool on) { if (on) _go.Reset(); else _go.Set(); }
+
+    /// <summary>더 만들어도 되나 — 멈춤이면 풀릴 때까지 기다린 뒤 답한다.</summary>
+    private bool KeepGoing()
+    {
+        _go.Wait();
+        return Enabled;
+    }
+
     private volatile int _wantScene = -1;
     private int[] _wantIcons = [];
 
@@ -128,8 +144,23 @@ internal sealed class HiRes
 
     // ── 만들기 ────────────────────────────────────────────────────────────────
 
+    /// <summary>다음에 만들 것 — 지금 장면 지도 → 지금 장면 사람 → (PC 만) 나머지 장면 지도 → 나머지 사람. 다 됐으면 null.</summary>
+    private (bool Map, int Id)? Next()
+    {
+        int scene = _wantScene;
+        if (scene >= 0 && !File.Exists(MapPath(scene))) return (true, scene);
+        int icon = _wantIcons.FirstOrDefault(i => !File.Exists(IconPath(i)), -1);
+        if (icon >= 0) return (false, icon);
+        if (OnlyCurrent) return null;
+        int next = Enumerable.Range(0, _scenes).FirstOrDefault(s => !File.Exists(MapPath(s)), -1);
+        if (next >= 0) return (true, next);
+        int nextIcon = Enumerable.Range(0, _icons).FirstOrDefault(i => !File.Exists(IconPath(i)), -1);
+        return nextIcon >= 0 ? (false, nextIcon) : null;
+    }
+
     private async Task Work()
     {
+        bool done = false;
         try
         {
             if (!File.Exists(ModelPath) && !await DownloadModel()) return;
@@ -137,26 +168,20 @@ internal sealed class HiRes
             string input = session.InputMetadata.Keys.First();
             string device = gpu ? "그래픽 카드" : why.Length > 0 ? $"CPU — 느림 · 그래픽 카드 못 씀: {why}" : "CPU — 느림";
             var bank = new IconBank(Path.Combine(_dir, "FDICON.B24"), _pal);
-            while (Enabled)
+            while (KeepGoing() && Next() is { } job)
             {
-                // 지금 장면 지도 → 지금 장면 사람 → 나머지 장면 지도 → 나머지 사람
-                int scene = _wantScene;
-                if (scene >= 0 && !File.Exists(MapPath(scene))) { MakeMap(session, input, scene, device); continue; }
-                int icon = _wantIcons.FirstOrDefault(i => !File.Exists(IconPath(i)), -1);
-                if (icon >= 0) { MakeIcon(session, input, bank, icon, device); continue; }
-                int next = Enumerable.Range(0, _scenes).FirstOrDefault(s => !File.Exists(MapPath(s)), -1);
-                if (next >= 0) { MakeMap(session, input, next, device); continue; }
-                int nextIcon = Enumerable.Range(0, _icons).FirstOrDefault(i => !File.Exists(IconPath(i)), -1);
-                if (nextIcon >= 0) { MakeIcon(session, input, bank, nextIcon, device); continue; }
-                break;
+                if (job.Map) MakeMap(session, input, job.Id, device);
+                else MakeIcon(session, input, bank, job.Id, device);
             }
             Status = "";
+            done = true;
         }
         catch (Exception ex)   // 뒤 스레드라 무엇이 터져도 게임은 가야 한다 — 까닭은 제목줄에 보인다
         {
             Status = $"고해상도 못 만듦 — {ex.GetType().Name}: {ex.Message.Split('\n')[0]}";
         }
         finally { _running = false; }
+        if (done && Enabled && Next() != null) Start();   // 끝내는 사이에 다음 장으로 넘어갔으면 이어서
     }
 
     private void MakeMap(InferenceSession session, string input, int scene, string device)
@@ -165,11 +190,12 @@ internal sealed class HiRes
         int w = map.Width * Rle.Tile, h = map.Height * Rle.Tile;
         var low = map.RenderMap();
         int done = Enumerable.Range(0, _scenes).Count(s => File.Exists(MapPath(s)));
+        int pieces = ((w + Tile - 1) / Tile) * ((h + Tile - 1) / Tile), made = 0;
         var big = Upscale(session, input, low, w, h, (x, y, cw, ch, px) =>
         {
             MapChunks.Enqueue((scene, x, y, cw, ch, px));
-            Status = $"고해상도 지도 만드는 중 — 장면 {scene + 1} ({done}/{_scenes} 끝, {device})";
-        }, () => Enabled);
+            Status = $"고해상도 지도 만드는 중 — 장면 {scene + 1} ({(OnlyCurrent ? $"{100 * ++made / pieces}%" : $"{done}/{_scenes} 끝")}, {device})";
+        }, KeepGoing);
         if (big != null) Save(MapPath(scene), big, w * Scale, h * Scale);
     }
 
@@ -180,7 +206,7 @@ internal sealed class HiRes
         var low = LowStrip(bank, icon);
         int w = Cell * IconBank.FramesPerChar, h = Cell;
         var opaque = low.Select(c => c | 0xFF000000).ToArray();
-        var big = Upscale(session, input, opaque, w, h, null, () => Enabled);
+        var big = Upscale(session, input, opaque, w, h, null, KeepGoing);
         if (big == null) return;
         Save(IconPath(icon), big, w * Scale, h * Scale);
         _iconFrames[icon] = Split(big, low);

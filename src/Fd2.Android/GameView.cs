@@ -24,6 +24,7 @@ public sealed unsafe class GameView : SurfaceView, ISurfaceHolderCallback
     private readonly Activity _activity;
     private readonly string _dir;
     private readonly ConcurrentQueue<Action<GameWindow>> _input = new();
+    private readonly FramePace _pace = new();
     private Thread? _thread;
     private volatile bool _alive;
     private volatile int _surfaceW, _surfaceH;
@@ -49,17 +50,22 @@ public sealed unsafe class GameView : SurfaceView, ISurfaceHolderCallback
         _alive = true;
         _thread = new Thread(Loop) { IsBackground = true, Name = "FD2 game" };
         _thread.Start();
+        _pace.Run(true);
     }
 
     public void SurfaceChanged(ISurfaceHolder holder, Format format, int width, int height)
     {
         _surfaceW = width;
         _surfaceH = height;
+        // 화면도 60Hz 로 부탁한다 — 들어줄지는 기기 마음
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && holder.Surface is { IsValid: true } surface)
+            surface.SetFrameRate(60f, (int)SurfaceFrameRateCompatibility.Default);
     }
 
     public void SurfaceDestroyed(ISurfaceHolder holder)
     {
         _alive = false;
+        _pace.Run(false);
         _thread?.Join(1000);
     }
 
@@ -145,10 +151,7 @@ public sealed unsafe class GameView : SurfaceView, ISurfaceHolderCallback
                 try { canvas.DrawBitmap(bitmap, 0, 0, paint); }
                 finally { Holder.UnlockCanvasAndPost(canvas); }
 
-                double spent = clock.Elapsed.TotalSeconds - now;
-                // 화면 넘김(UnlockCanvasAndPost)이 화면 주기에 맞춰 기다려 준다 — 거기에 60분의 1초 잠을 더하면 틀 사이가 들쭉날쭉해
-                // 지도가 밀릴 때 뚝뚝 끊겼다. 기다려 주지 않는 기기에서 너무 돌지 않게 120분의 1초만 지킨다
-                if (spent < 1 / 120.0) Thread.Sleep((int)Math.Ceiling((1 / 120.0 - spent) * 1000));
+                _pace.WaitFrame();   // 화면 주기에 맞춰 초당 60번쯤만
             }
         }
         catch (Exception e) { Fail(e); return; }

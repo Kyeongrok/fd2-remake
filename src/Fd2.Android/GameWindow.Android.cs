@@ -47,13 +47,17 @@ internal sealed partial class GameWindow
     partial void PlatformInit()
     {
         _cpuMap = true;
-        _hires = new HiRes(_dir, _pal, _sceneCount, _icons.Characters, _settings.HiResPhone);
+        _hires = new HiRes(_dir, _pal, _sceneCount, _icons.Characters, _settings.HiResPhone) { OnlyCurrent = true };
     }
 
     partial void OnSceneLoaded()
     {
-        if (_hires.Enabled) _hires.Want(_scene.Index, _scene.Units.Select(u => u.Icon));
+        if (_hires.Enabled) WantScene();
     }
+
+    /// <summary>지금 장의 지도와 사람(나중에 등장할 사람까지)만 — 폰은 나머지 장을 미리 만들지 않는다(버그 리포트 #39).</summary>
+    private void WantScene() => _hires.Want(_scene.Index, _scene.Units.Select(u => u.Icon)
+        .Concat(_scene.Roster.Select(e => Fd2.Data.CharacterNames.SpriteOf(e.Icon, _icons.RoyalsMoved))));
 
     partial void PlatformTick()
     {
@@ -106,7 +110,7 @@ internal sealed partial class GameWindow
         _settings.Save();
         _mapAllKey = _mapPrevKey = default;   // 지도 전체 그림을 다시 찍는다
         _mapHi = false;
-        if (_hires.Enabled && _scene != null) _hires.Want(_scene.Index, _scene.Units.Select(u => u.Icon));
+        if (_hires.Enabled && _scene != null) WantScene();
     }
 
     partial void HiResInfo(ref string label)
@@ -247,10 +251,11 @@ internal sealed partial class GameWindow
 
     private volatile bool _away;
 
-    /// <summary>앱이 뒤로 가면 배경음악을 멈추고, 돌아오면 이어서 — MainActivity.OnPause · OnResume.</summary>
+    /// <summary>앱이 뒤로 가면 배경음악과 고해상도 만들기를 멈추고, 돌아오면 이어서 — MainActivity.OnPause · OnResume.</summary>
     internal void Background(bool away)
     {
         _away = away;
+        _hires.Pause(away);
         if (away) PlaySaveOpen();   // 뒤로 간 앱은 꺼질 수 있다 — 하던 판을 적어 둔다(플레이 통계)
         MusicJob(away ? "음악 쉬기" : "음악 잇기", () =>
         {
