@@ -265,7 +265,7 @@ internal sealed partial class GameWindow
     private void NextShot()
     {
         if (_shots == null) return;
-        if (++_shot >= _shots.Count) { EndingToTitle(); return; }
+        if (++_shot >= _shots.Count) { if (!EndFilm()) EndingToTitle(); return; }
         _shotT = 0;
         var shot = _shots[_shot];
         shot.Enter?.Invoke();
@@ -296,6 +296,7 @@ internal sealed partial class GameWindow
     private void EndingNext()
     {
         if (_shots == null) return;
+        if (EndFilm()) return;   // 전직 연출 — 누르면 통째로 건너뛴다
         if (Talking) { TalkNext(); return; }
         NextShot();
     }
@@ -303,6 +304,7 @@ internal sealed partial class GameWindow
     /// <summary>Esc — 「THE END」 로.</summary>
     private void SkipEnding()
     {
+        if (EndFilm()) return;
         if (_shots == null || _shot >= _theEnd) { EndingToTitle(); return; }
         _talk.Clear();
         _afterTalk = null;
@@ -514,7 +516,7 @@ internal sealed partial class GameWindow
         int s = Math.Max(1, Math.Min(_clientW / EW, _clientH / EH));
         BlitScaled(_ef, EW, EH, (_clientW - EW * s) / 2, (_clientH - EH * s) / 2, s, 0, 0, _clientW, _clientH);
         int fs = Math.Max(14, 7 * HudZoom);
-        if (_shot == _shots.Count - 1)
+        if (_filmAfter == null && _shot == _shots.Count - 1)
         {
             if (_shotT > 2)
             {
@@ -524,7 +526,7 @@ internal sealed partial class GameWindow
         }
         else
         {
-            var skip = Text.Render(TouchUi ? "누르면 다음 · 뒤로 끝까지" : "Enter 다음 · Esc 끝까지 건너뛰기", Math.Max(12, fs * 3 / 4), 0xB0FFFFFF, bold: false);
+            var skip = Text.Render(_filmAfter != null ? (TouchUi ? "누르면 건너뛰기" : "Enter · Esc 건너뛰기") : TouchUi ? "누르면 다음 · 뒤로 끝까지" : "Enter 다음 · Esc 끝까지 건너뛰기", Math.Max(12, fs * 3 / 4), 0xB0FFFFFF, bold: false);
             FillRect(_clientW - skip.W - 24, 6, skip.W + 16, skip.H + 8, 0x80000000);
             DrawText(skip, _clientW - skip.W - 16, 10);
         }

@@ -1163,9 +1163,9 @@ internal sealed partial class GameWindow
         }
         _menu.Add(("전직한다 (Lv 1 부터)", () =>
         {
-            var (res, _, g, move) = t.ClassChange(member);
+            int before = HeroRecord.Form(c.Party[member]);
+            var (res, after, g, move) = t.ClassChange(member);
             if (res != TownResult.Ok) { Back(); return; }
-            PlaySfx(Sound.UiBank, 5);
             var parts = new List<string>();
             if (g.Str > 0) parts.Add($"역량 +{g.Str}");
             if (g.Def > 0) parts.Add($"내력 +{g.Def}");
@@ -1176,7 +1176,11 @@ internal sealed partial class GameWindow
             var notes = new List<Notice> { new(" 전직했습니다! Lv 1", name) };
             if (parts.Count > 0) notes.Add(new Notice(string.Join("  ", parts)));
             _menuGlyphs.Clear(); _menuIcons.Clear();
-            ShowNotices(notes, () => OpenClassChange(0));
+            StartClassFilm(before, after, () =>
+            {
+                PlaySfx(Sound.UiBank, 5);
+                ShowNotices(notes, () => OpenClassChange(0));
+            });
         }, default));
         _menu.Add(("그만둔다", Back, default));
         EndTownMenu(_menu.Count - 2);
