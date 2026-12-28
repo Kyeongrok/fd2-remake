@@ -11,7 +11,7 @@ internal sealed partial class GameWindow
     /// <summary>전직 연출의 곡 — sub_2AA00 의 sub_25977(16, 1).</summary>
     private const int MusicClassChange = 16;
 
-    /// <summary>미끄러져 들어오는 여덟 그림의 한 장 시간 — 원작은 기다림 없이 기계 빠르기로 그려서 짐작.</summary>
+    /// <summary>미끄러져 들어오는 아홉 그림의 한 장 시간 — 원작은 기다림 없이 기계 빠르기로 그려서 짐작.</summary>
     private const double SlideStep = 0.04;
 
     /// <summary>전직 연출이 끝나면 할 일 — null 이면 지금 컷들은 끝 연출이다.</summary>
@@ -30,22 +30,22 @@ internal sealed partial class GameWindow
             if (Back(back % 3) is { } bg) EBlit(bg, EW, bg.Length / EW, 0, 50);
             EMotion(m, MotionFrameAt(m, t, loop: true), dx);
         }
-        const int Slide = 8, Stay = 16, White = 20, Show = 24;
+        const int Slide = 9, Stay = 16, White = 20, Show = 24;
         _shots =
         [
             new Shot(EFade, _ => Clear()),
-            // 오른쪽 80 점 밖에서 열 점씩, 팔레트에서 48 · 42 … 6 을 빼며(점점 밝게)
+            // 오른쪽 80 점 밖에서 열 점씩 제자리까지, 팔레트에서 48 · 42 … 0 을 빼며(점점 밝게)
             new Shot(Slide * SlideStep, t =>
             {
-                int k = Slide - Math.Min(Slide - 1, (int)(t / SlideStep));
-                Scene(from, Slide - k, 0, k * 10);
+                int k = Slide - 1 - Math.Min(Slide - 1, (int)(t / SlideStep));
+                Scene(from, Slide - 1 - k, 0, k * 10);
                 _eLight = -6 * k / 63.0;
             }),
-            new Shot(Stay * ETick, t => Scene(from, Slide + 1 + (int)(t / ETick), t)),
+            new Shot(Stay * ETick, t => Scene(from, Slide + (int)(t / ETick), t)),
             // 마지막 그림이 멈춘 채 10ms 마다 팔레트에 3 씩 더해 하얘진다
             new Shot(White * 0.01, t =>
             {
-                Scene(from, Slide + Stay, (Stay - 1) * ETick);
+                Scene(from, Slide + Stay - 1, (Stay - 1) * ETick);
                 _eLight = Math.Min(White - 1, (int)(t / 0.01)) * 3 / 63.0;
             }),
             new Shot(Show * ETick, t => Scene(to, 1 + (int)(t / ETick), t)),

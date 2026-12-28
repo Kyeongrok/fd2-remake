@@ -517,6 +517,7 @@ internal sealed partial class GameWindow
     /// <param name="party">이야기의 동료 표 — 있으면 그 사람들을 세우고 세이브 값으로 덮는다(<see cref="HeroRecord.Apply"/>).</param>
     private void LoadScene(int index, IReadOnlyList<byte[]>? party = null)
     {
+        _summon = null;   // 소환 연출 중에 다른 장면을 열면
         _town = null;   // 마을 그림을 거둔다
         _bs = BattleState.None;
         ClearSelection();

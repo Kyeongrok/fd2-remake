@@ -127,15 +127,15 @@ public sealed partial class Battle
                 target.Hp = Math.Max(0, target.Hp - dmg);
                 return new SpellResult(target, true, dmg, false);
             }
-            case >= 13 and <= 16 or 33:
-                return HealBy(target, spell == 33 ? 950 : s.Power);
+            case >= 13 and <= 16:
+                return HealBy(target, s.Power);
+            case 33:   // 풍요정 — 독 · 마비 · 봉쇄까지 풀고 채운다(sub_2D80D 가 +37~39 를 0 으로)
+                target.Status[3] = target.Status[4] = target.Status[5] = 0;
+                return HealBy(target, 950);
             case >= 17 and <= 19:
                 return Raise(target, spell - 17);
-            case 34:
-            {
-                var r = new[] { Raise(target, 0), Raise(target, 1), Raise(target, 2) };
-                return new SpellResult(target, r.Any(x => x.Hit), 0, false, r.Any(x => x.Hit) ? " 공격 · 방어 · 속도 증가" : null, r.Count(x => x.Hit));
-            }
+            case 34 or 35:
+                return JoinSummon(spell, target, [SummonPart(spell, 0, target), SummonPart(spell, 1, target), SummonPart(spell, 2, target)]);
             case 20 or 21:
             {
                 int k = spell == 20 ? 3 : 4;
@@ -148,12 +148,6 @@ public sealed partial class Battle
             case 22: return Inflict(target, 5);
             case 26: return Inflict(target, 3);
             case 27: return Inflict(target, 4);
-            case 35:
-            {
-                var r = new[] { Inflict(target, 3), Inflict(target, 5), Inflict(target, 4) };
-                return new SpellResult(target, r.Any(x => x.Hit), r.Sum(x => x.Amount), false,
-                                       string.Concat(r.Where(x => x.Note != null).Select(x => x.Note)), r.Count(x => x.Hit));
-            }
             case 24 or >= 28 and <= 31:
             {
                 int mult = spell switch { 24 => 15, 28 => 20, 29 => 13, _ => 18 };
@@ -170,6 +164,19 @@ public sealed partial class Battle
             default:
                 return new SpellResult(target, false, 0, false);
         }
+    }
+
+    /// <summary>파괴신(34) · 사악귀(35)가 차례로 거는 셋 중 하나 — 공격 · 방어 · 속도 올리기, 독 · 봉쇄 · 마비 걸기(sub_2D80D).</summary>
+    public SpellResult SummonPart(int spell, int part, Unit target) =>
+        spell == 34 ? Raise(target, part) : Inflict(target, part switch { 0 => 3, 1 => 5, _ => 4 });
+
+    /// <summary>한 대상에 건 셋을 한 결과로 — 경험은 걸린 수(Times)만큼 쌓는다.</summary>
+    public static SpellResult JoinSummon(int spell, Unit target, IReadOnlyList<SpellResult> r)
+    {
+        bool any = r.Any(x => x.Hit);
+        return spell == 34
+            ? new SpellResult(target, any, 0, false, any ? " 공격 · 방어 · 속도 증가" : null, r.Count(x => x.Hit))
+            : new SpellResult(target, any, r.Sum(x => x.Amount), false, string.Concat(r.Where(x => x.Note != null).Select(x => x.Note)), r.Count(x => x.Hit));
     }
 
     /// <summary>

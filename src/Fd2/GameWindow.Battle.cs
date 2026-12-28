@@ -1501,6 +1501,7 @@ internal sealed partial class GameWindow
         BeginStrikes(after);
         if (!fromItem) (_castSpell, _castCaster) = (spell, caster);   // 물건으로 쓴 마법은 경험이 없다
         targets ??= _battle.SpellTargets(caster, spell, center);
+        if (IsSummon(spell) && targets.Count > 0) { CastSummon(caster, spell, targets); return; }   // 소환은 연출 한 번에 대상 모두(GameWindow.Summon.cs)
         foreach (var t in targets) _strikes.Enqueue(new Hit(caster, t, spell));
         // 원작이 지도에서 보이는 마법이면 대상 칸들 위에 그림을 먼저(FDOTHER 6)
         _strikeOnMap = MapSpell(caster, spell);
@@ -1782,6 +1783,7 @@ internal sealed partial class GameWindow
 
     private void CutInTick(double dt)
     {
+        if (SummonTick(dt)) return;
         if (_strikeDamage >= 0)
         {
             // 맞은 뒤 — 모션 끝까지 돌리고 조금 쉬었다 넘어간다
@@ -1822,6 +1824,7 @@ internal sealed partial class GameWindow
     /// <summary>전투 장면을 건너뛴다(w-130) — 남은 치기 · 반격까지 셈만 하고 지도로. 마법 효과도 멈춘다.</summary>
     private void SkipCutIn()
     {
+        if (_summon != null) return;   // 소환은 셈이 지도에서 — 건너뛰지 않고 빨리 감기만
         PlaySfx(Sound.UiBank, Sound.Cursor);
         do
         {
@@ -3084,6 +3087,7 @@ internal sealed partial class GameWindow
     /// </summary>
     private void DrawCutIn(int fs)
     {
+        if (DrawSummonVeil()) return;
         FillRect(0, 0, _clientW, _clientH, 0xB0000000);
         if (TouchUi) { DrawCutInFit(fs); return; }   // 폰 가로(960x443)도 — 정수 배는 높이 443 의 7/10 에 200 이 한 번만 들어가 1배(320x200)로 작게 나왔다(버그 리포트 #18)
         int s = Math.Max(1, Math.Min(_clientW * 8 / 10 / Motion.ScreenWidth, _clientH * 7 / 10 / Motion.ScreenHeight));
@@ -3138,6 +3142,7 @@ internal sealed partial class GameWindow
     /// <summary>컷인 한 장면을 (bx, by) 에 s 배로 — 바탕 · 사람 · 마법 효과 · 정보 창 · 피해 숫자.</summary>
     private void DrawCutInAt(int fs, int s, int bx, int by)
     {
+        if (_summon is { } summon) { DrawSummonAt(summon, s, bx, by); return; }
         int bw = Motion.ScreenWidth * s, bh = Motion.ScreenHeight * s;
         FillRect(bx, by, bw, bh, 0xFF181820);
         var clip = (bx, by, bx + bw, by + bh);
