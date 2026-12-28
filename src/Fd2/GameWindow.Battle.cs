@@ -2076,12 +2076,18 @@ internal sealed partial class GameWindow
         if (lose != null) DrawText(lose, x, y + (h - lose.H) / 2);
     }
 
+    /// <summary>
+    /// 늪에 숨은 늪지괴물(121, 20장)인가 — 원작은 지도 그림이 빈 그림이고 커서로도 못 고른다(0x118FC · 0x11A00). 체력 막대가 자리를 알려 주던 것(버그 리포트 #38).
+    /// 그 그림을 넣은 버전이면 보통 사람처럼 막대를 그린다.
+    /// </summary>
+    private bool Lurking(Unit u) => u.FormId == 121 && Array.TrueForAll(_icons.Frame(u.Icon, 0), p => p == 0);
+
     private void DrawBattleHud()
     {
         if (!InBattle) return;
         int cell = T * _zoom;
         bool town = InTownView;   // 마을 그림 위에는 메뉴 · 알림만
-        foreach (var u in _scene.Units.Where(u => !town && _showGauges && u.MaxHp > 0 && u.Hp > 0))
+        foreach (var u in _scene.Units.Where(u => !town && _showGauges && u.MaxHp > 0 && u.Hp > 0 && !Lurking(u)))
         {
             int sx = _offX + (int)Math.Round((u.DrawX * T - _camX) * _zoom);
             int sy = _offY + (int)Math.Round((u.DrawY * T - _camY) * _zoom);
@@ -2393,7 +2399,7 @@ internal sealed partial class GameWindow
         for (int y = 0; y < _scene.Height; y++)
             for (int x = 0; x < _scene.Width; x++) FillRect(mx + x * m, my + y * m, m, m, _mini![y * _scene.Width + x]);
         DrawMiniChests(mx, my, m);
-        foreach (var u in _scene.Units.Where(u => u.Alive && u.Hp > 0))
+        foreach (var u in _scene.Units.Where(u => u.Alive && u.Hp > 0 && !Lurking(u)))
         {
             uint c = _scene.Guardian(u) ? 0xFFFF4040 : u.Ai ? 0xFFF0D040 : u.Side == Side.Player ? 0xFF40F070 : 0xFFFF4040;
             FillRect(mx + u.X * m, my + u.Y * m, m, m, 0xFF000000);
@@ -2458,7 +2464,7 @@ internal sealed partial class GameWindow
         for (int y = 0; y < _scene.Height; y++)
             for (int x = 0; x < _scene.Width; x++) FillRect(mx + x * m, my + y * m, m, m, 0xB0000000 | _mini![y * _scene.Width + x] & 0xFFFFFF);
         DrawMiniChests(mx, my, m);
-        foreach (var u in _scene.Units.Where(u => u.Alive && u.Hp > 0))
+        foreach (var u in _scene.Units.Where(u => u.Alive && u.Hp > 0 && !Lurking(u)))
         {
             uint c = _scene.Guardian(u) ? 0xFFFF4040 : u.Ai ? 0xFFF0D040 : u.Side == Side.Player ? 0xFF40F070 : 0xFFFF4040;
             FillRect(mx + u.X * m, my + u.Y * m, m, m, 0xFF000000);

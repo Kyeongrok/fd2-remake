@@ -81,7 +81,7 @@ internal sealed partial class GameWindow
             if (_poolAtStart != null) { lost.Shared.Clear(); lost.Shared.AddRange(_poolAtStart); }
         }
         if (outcome != 2 || _campaign is not { } c) return;
-        c.AfterVictory(_scene.Units, addNew: !UseEvents);
+        c.AfterVictory(_scene.Units, addNew: !UseEvents, reviveAll: _reviveAll);
         c.Gold = _battle.Gold;
         c.NextScene = _scene.Index == Campaign.FinalScene ? Campaign.FinalScene + 1 : Campaign.NextOf(_scene.Index);
     }

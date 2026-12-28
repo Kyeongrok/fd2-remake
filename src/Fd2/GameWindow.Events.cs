@@ -81,9 +81,13 @@ internal sealed partial class GameWindow
         else StartTalk(_scene.Index, [0], after);
     }
 
+    /// <summary>승리 뒤 함수가 동료를 모두 되살렸나(sub_25089) — 동료 표를 고칠 때(OnOutcome) 쓴다. 27장 뒤 · 30장 뒤(버그 리포트 #40).</summary>
+    private bool _reviveAll;
+
     /// <summary>승리 뒤 함수(대사 · 합류) — 없으면 바로.</summary>
     private void RunVictory(Action after)
     {
+        _reviveAll = false;
         _endingKind = 0;
         _endingOps = null;
         // 고친 EXE 의 승리 보상(차례 한도 안이면 물건) — 대사 앞에 붙은 것은 지금, 뒤에 붙은 것은 대본이 끝날 때(엔딩으로 빠지는 길 포함)
@@ -192,6 +196,7 @@ internal sealed partial class GameWindow
                 case "raw":
                 {
                     string raw = op.GetArrayLength() > 1 ? op[1].GetString() ?? "" : "";
+                    if (raw == "sub_25089()") { _reviveAll = true; break; }
                     if (EndingOp(raw, ops, next)) return;
                     // 물건 주기 — 받았다는 알림까지(2장 주민을 다 구한 역량약수처럼, 사용자 제보)
                     var gm = Regex.Match(raw, @"^giveitem\((\d+)\)");

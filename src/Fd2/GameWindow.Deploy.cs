@@ -41,6 +41,7 @@ internal sealed partial class GameWindow
     {
         if (_campaign is not { } c) return;
         c.DropEarlyJoiners();
+        c.ReviveForLast();
         foreach (int id in MovedFor(c.NextScene)) c.MoveToSecond(id);
         _screen = Screen.Game;
         LoadScene(c.NextScene, new List<byte[]>());   // 지도만(편성 화면 바탕)

@@ -318,8 +318,9 @@ public sealed class Campaign
     /// 이긴 뒤 동료 표를 지도의 사람들로 고친다 — 나갔던 사람은 그 상태(레벨 · 경험 · 가방 · 마법)로, 이번에 합류한 우리 편(유닛 표 편 2)은 끝에 붙인다(sub_112A5).
     /// 원작처럼 산 사람은 HP 가득, 모두 MP 가득, 쓰러진 사람은 쓰러진 채(분석-캐릭터). 상태 이상은 지운다.
     /// 대본으로 돌면 합류는 대본의 join(sub_112A5)뿐이라 addNew 는 끈다 — 1장 하와터처럼 싸움에만 함께하는 편 2 가 동료 표에 들어가면 안 된다.
+    /// reviveAll 이면 쓰러진 사람까지 모두 되살린다(sub_25089 — 27장 승리 뒤 유니가 모두를 지킬 때와 30장 뒤, 버그 리포트 #40).
     /// </summary>
-    public void AfterVictory(IEnumerable<Unit> units, bool addNew = true)
+    public void AfterVictory(IEnumerable<Unit> units, bool addNew = true, bool reviveAll = false)
     {
         foreach (var u in units.Where(u => u.Side == Side.Player && !u.Ai))
         {
@@ -330,9 +331,19 @@ public sealed class Campaign
         }
         foreach (var r in Party)
         {
-            bool down = HeroRecord.Hp(r) == 0;
+            bool down = !reviveAll && HeroRecord.Hp(r) == 0;
             HeroRecord.Rest(r, down);
         }
+    }
+
+    /// <summary>
+    /// 30장(장면 29) 앞이면 쓰러진 동료를 모두 되살린다 — 원작에는 없는 리메이크 규칙(버그 리포트 #40, 사용자 결정). 28장부터는 마을이 없어 살릴 길이 없고,
+    /// 30장 첫 대사가 「입은 상처가 다 나았어」다. 출전 직전에 하므로 이미 30장 앞에 저장한 기록에도 든다.
+    /// </summary>
+    public void ReviveForLast()
+    {
+        if (NextScene != FinalScene - 1) return;
+        foreach (var r in Party) HeroRecord.Rest(r, down: false);
     }
 
     /// <summary>

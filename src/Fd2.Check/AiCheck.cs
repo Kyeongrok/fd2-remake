@@ -111,6 +111,23 @@ internal static class AiCheck
         rules.SetValue(t, own);
         Battle.LevelCap = keep;
 
+        // 모두 되살리기(sub_25089, 버그 리포트 #40) — 27장 뒤 · 30장 뒤에만, 보통 장은 쓰러진 채
+        var party = Campaign.NewGame(b);
+        foreach (var r in party.Party.Skip(2)) HeroRecord.SetHp(r, 0);
+        party.AfterVictory([]);
+        Same("보통 승리 뒤 출전할 수 있는 동료", party.Ready.Count(), 2);
+        party.AfterVictory([], reviveAll: true);
+        Same("모두 되살린 뒤 출전할 수 있는 동료 · HP 가득", (party.Ready.Count(), party.Party.All(r => HeroRecord.Hp(r) == HeroRecord.MaxHp(r) && !HeroRecord.Gone(r))), (4, true));
+        foreach (int next in new[] { 28, 29 })
+        {
+            foreach (var r in party.Party.Skip(2)) HeroRecord.SetHp(r, 0);
+            party.NextScene = next;
+            party.ReviveForLast();
+            Same($"{next + 1}장 앞 출전할 수 있는 동료", party.Ready.Count(), next == 29 ? 4 : 2);
+        }
+        var ev = SceneEvents.Load();
+        Seq("승리 뒤 함수에 되살리기가 있는 장면", Enumerable.Range(0, 30).Where(i => ev?.Victory(i) is { } ops && ops.Any(o => o.GetArrayLength() > 1 && o[1].ToString() == "sub_25089()")), [26, 29]);
+
         var f = SaveFile.New();
         for (int k = 0; k < SaveFile.Slots; k++) f.WriteSlot(k, new Campaign { NextScene = k + 1, Gold = 100 * k }, null);
         f.WriteBattle(new BattleRecord { Scene = 6, Turn = 3 }, null);
