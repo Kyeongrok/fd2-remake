@@ -132,6 +132,24 @@ internal static class Program
         Seq("지형 공격 %", t.TerrainAttack, [5, 0, -5, -5, -5, 0]);
         Seq("지형 방어 %", t.TerrainDefense, [0, 0, 10, 10, -5, 0]);
         Same("전직: 사울 검성 +1 · 영웅 +2 · 용자훈장", (t.ClassChange[0], t.ClassChange[18], t.ClassChangeItem[0]), ((9, 1), (17, 2), 89));
+        // 이미 전직한 직업으로 시작하는 카라스(용검사)는 전직이 없다 — 전직한 꼴을 넣은 판(모션패치)만 된다(버그 리포트 #42)
+        var pal = GameFolder.Palette(_dir);
+        var church = new Battle(new Scene(_dir, 0, pal, new IconBank(Path.Combine(_dir, "FDICON.B24"), pal)), t);
+        (int Form, int Item)? Change(int form, bool extra)
+        {
+            var u = new Unit { Icon = form, Form = form, Id = form, Side = Side.Player };
+            church.Setup(u);
+            u.Level = 50;
+            u.Bag.Clear();
+            return new Town(new Campaign(), church, extra).ChangeTo(HeroRecord.From(u));
+        }
+        Seq("전직 못 하는 처음 꼴(Lv 50)", Enumerable.Range(0, 18).Where(f => Change(f, false) == null), [7, 16]);
+        Same("전직: 모션패치의 카라스", Change(16, true)?.Form, 48);
+        byte[] karas = new byte[HeroRecord.Size], palace = new byte[HeroRecord.Size];
+        (karas[7], karas[8], palace[7], palace[8]) = (48, 16, 48, 48);
+        HeroRecord.FixKaras(karas);
+        HeroRecord.FixKaras(palace);
+        Same("전직했던 카라스 기록은 16 으로, 왕은 그대로", (karas[7], palace[7]), ((byte)16, (byte)48));
 
         Console.WriteLine("\n[상점 0x6238D — 분석-아이템 7.2]");
         Seq("기록 1 무기점", t.Shops[0].Weapons, [128, 129, 132, 165]);

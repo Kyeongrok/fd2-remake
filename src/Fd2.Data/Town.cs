@@ -9,7 +9,8 @@ public enum TownResult { Ok, NoMoney, BagFull, CantEquip, NotDown, CantChange, E
 /// 장 사이 마을의 상점 · 교회(분석-아이템 5절, 분석-캐릭터 4절) — 동료 표(80바이트 칸)와 돈을 그 자리에서 고친다.
 /// 칸을 사람으로 옮겨(<see cref="HeroRecord.Apply"/>) 고치고 능력을 다시 셈해(<see cref="Battle.Recompute"/>, 원작 sub_1145A) 칸에 되쓴다.
 /// </summary>
-public sealed class Town(Campaign campaign, Battle battle)
+/// <param name="extraForms">48 · 66 에 카라스가 전직한 그림 · 모션을 넣은 판인가(<see cref="IconBank.RoyalsMoved"/>, 모션패치).</param>
+public sealed class Town(Campaign campaign, Battle battle, bool extraForms = false)
 {
     private GameTables T => battle.Tables ?? throw new InvalidOperationException("FD2.EXE 표가 없다");
 
@@ -196,11 +197,14 @@ public sealed class Town(Campaign campaign, Battle battle)
     /// <summary>
     /// 전직할 꼴(sub_2AE0E) — Lv 20 이상, 처음 꼴(&lt; 18), 란스로타(7) 아님. 보통 꼴 + 32, 가방에 byte_523D5[꼴] 이 있으면 꼴 + 50(그 물건을 쓴다),
     /// 유니(9)는 천사낙인(90)이 있으면 52(소환사, 성자반지보다 먼저). 못 하면 null.
+    /// 직업이 이미 전직한 직업(9~24)인 사람도 못 한다 — 원작 처음 꼴 가운데 란스로타(성기사) 말고는 카라스(용검사)뿐이다. 원작 코드는 카라스를
+    /// 막지 않아 왕(48) 그림에 빈 모션이 되었다(버그 리포트 fd2 #42). 전직한 꼴을 넣은 판(extraForms)은 원작 코드대로 둔다.
     /// </summary>
     public (int Form, int Item)? ChangeTo(byte[] r)
     {
         int f = r[7];
         if (Level(r) < 20 || f >= 18 || f == 7) return null;
+        if (!extraForms && r[32] is >= 9 and <= 24) return null;
         var bag = Bag(r);
         bool Has(int item) => item != 255 && bag.Any(b => b.Item == item);
         if (f == 9 && Has(90)) return (52, 90);

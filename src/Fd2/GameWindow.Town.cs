@@ -166,7 +166,7 @@ internal sealed partial class GameWindow
         _enemyPhase = false;   // 적 차례에 끝난 싸움(지고 기록 부르기 · 반격으로 이기기) 뒤 마을에서 ESC · 메뉴 · 파티 단추가 안 보였다(버그 리포트 #28)
         c.DropEarlyJoiners();
         SweepRecords();
-        _town = new Town(c, _battle);
+        _town = new Town(c, _battle, _icons.RoyalsMoved);
         _townGreeting = -1;   // 건물에 새로 들어가면 들어오는 말부터
         SetMusic(MusicTown);
         BeginTownMenu(() => { });   // 첫 메뉴에서 Esc 는 그대로 — 나가는 것은 출구로

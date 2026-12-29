@@ -285,6 +285,7 @@ internal sealed partial class GameWindow
     {
         PlayEnd("quit");   // 하던 판이 있으면 장면을 바꾸기 전에 닫는다
         _continueOpen = false;
+        if (!_icons.RoyalsMoved) foreach (var r in b.Party.Concat(b.Units)) if (r != null) HeroRecord.FixKaras(r);
         _campaign = new Campaign { NextScene = b.Scene, Gold = b.Gold };
         _campaign.Party.AddRange(b.Party);
         _campaign.Shared.AddRange(b.Shared);
@@ -500,6 +501,7 @@ internal sealed partial class GameWindow
         PlayEnd("quit");   // 싸움 중에 마을 기록을 부르면 하던 판은 그만둔 판으로
         _continueOpen = false;
         _campaign = c;
+        if (!_icons.RoyalsMoved) foreach (var r in c.Party) HeroRecord.FixKaras(r);
         // 다음 장 앞에 마을이 있으면 마을에서 이어 간다(기록은 마을 주점에서 한다, 사용자 제보) — 전장은 출구로
         if (c.NextScene < _sceneCount && HasTown && _tables?.ShopFor(c.NextScene) != null)
         {
