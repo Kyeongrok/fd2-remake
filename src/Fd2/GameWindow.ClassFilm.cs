@@ -19,8 +19,8 @@ internal sealed partial class GameWindow
 
     private void StartClassFilm(int before, int after, Action done)
     {
-        var from = StandOf(CharacterNames.SpriteOf(before, _icons.RoyalsMoved));
-        var to = StandOf(CharacterNames.SpriteOf(after, _icons.RoyalsMoved));
+        var from = StandOf(before);
+        var to = StandOf(after);
         if (from == null || to == null) { done(); return; }
 
         // 배경은 한 그림마다 다음 장(0 → 1 → 2 → 0), 사람은 컷마다 머무름 틱만큼 — sub_2FE14

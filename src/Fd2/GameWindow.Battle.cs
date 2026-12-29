@@ -1711,7 +1711,7 @@ internal sealed partial class GameWindow
     {
         int figures = Dat.Count(Path.Combine(_dir, "FIGANI.DAT"));
         var icons = _scene.Units.Select(u => u.Icon)
-            .Concat(_scene.Roster.Select(e => CharacterNames.SpriteOf(e.Icon, _icons.RoyalsMoved))).Distinct()
+            .Concat(_scene.Roster.Select(e => CharacterNames.SpriteOf(e.Icon, _scene.RoyalsMoved))).Distinct()
             .Where(i => i >= 0 && 3 * i + 2 < figures).ToList();   // 명단에는 그림 번호 없는 줄도 있다
         if (icons.Count == 0) return;
         MotionOf(icons[0], 0);   // 첫 하나는 혼자 — 모션 폴더 · 고르기 표를 채운 뒤 나머지를 나눠서

@@ -286,6 +286,9 @@ public sealed class Scene
     private int _nextSlot;
     private readonly bool _royalsMoved;
 
+    /// <summary>프롤로그 1막의 왕궁 — 유닛 표에 왕(48) · 왕비(66)가 서는 단 한 장면.</summary>
+    public const int ThroneScene = 32;
+
     /// <summary>장면 정보의 유닛 표 전부(등장 차례 상관없이).</summary>
     public List<RosterEntry> Roster { get; } = new();
 
@@ -294,7 +297,7 @@ public sealed class Scene
     {
         Index = index;
         _iconCount = icons.Characters;
-        _royalsMoved = icons.RoyalsMoved;
+        _royalsMoved = icons.RoyalsMoved && index == ThroneScene;
         string field = Path.Combine(dir, "FDFIELD.DAT"), shap = Path.Combine(dir, "FDSHAP.DAT");
         var map = Dat.Load(field, 3 * index);
         var info = Dat.Load(field, 3 * index + 1);
@@ -418,7 +421,10 @@ public sealed class Scene
     /// <summary>캐릭터 그림 수(FDICON) — 이보다 큰 그림 번호는 그리지 못한다.</summary>
     public int IconCount => _iconCount;
 
-    /// <summary>판에 따라 왕 · 왕비 그림을 옮겼나(<see cref="IconBank.RoyalsMoved"/>).</summary>
+    /// <summary>
+    /// 이 장면에서 48 · 66 을 옮긴 왕 · 왕비 그림(57 · 75)으로 그리나 — 옮긴 판(<see cref="IconBank.RoyalsMoved"/>)의 왕궁에서만.
+    /// 다른 장면의 48 · 66 은 카라스(16)가 전직한 꼴이고, 모션패치는 그 자리에 새 그림 · 모션을 넣었다(버그 리포트 fd2 #41).
+    /// </summary>
     public bool RoyalsMoved => _royalsMoved;
 
     /// <summary>장면 정보(FDFIELD 3n+1) 원본 바이트 — 싸움 중 기록에 넣는다.</summary>

@@ -57,7 +57,7 @@ internal sealed partial class GameWindow
 
     /// <summary>지금 장의 지도와 사람(나중에 등장할 사람까지)만 — 폰은 나머지 장을 미리 만들지 않는다(버그 리포트 #39).</summary>
     private void WantScene() => _hires.Want(_scene.Index, _scene.Units.Select(u => u.Icon)
-        .Concat(_scene.Roster.Select(e => Fd2.Data.CharacterNames.SpriteOf(e.Icon, _icons.RoyalsMoved))));
+        .Concat(_scene.Roster.Select(e => Fd2.Data.CharacterNames.SpriteOf(e.Icon, _scene.RoyalsMoved))));
 
     partial void PlatformTick()
     {

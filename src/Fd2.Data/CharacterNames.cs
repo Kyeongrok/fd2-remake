@@ -11,7 +11,7 @@ public static class CharacterNames
     /// <summary>
     /// 장면 유닛 표 · 대사의 사람 번호 → 그림(FDICON · DATO) 번호. 원본 판은 그대로다(48 왕 · 66 왕비 · 75 누운 유니).
     /// 모션패치 판은 48 · 66 · 75 자리에 다른 캐릭터를 넣고 왕 · 왕비를 57 · 75 로 옮겼다 — royalsMoved 면 그리로
-    /// (판 가리기: <see cref="IconBank.RoyalsMoved"/>).
+    /// (왕궁 장면에서만: <see cref="Scene.RoyalsMoved"/> — 동료의 48 · 66 은 카라스가 전직한 꼴이라 그대로 그린다).
     /// </summary>
     public static int SpriteOf(int id, bool royalsMoved) => !royalsMoved ? id : id switch { 48 => 57, 66 => 75, _ => id };
 

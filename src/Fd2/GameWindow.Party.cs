@@ -134,7 +134,7 @@ internal sealed partial class GameWindow
         var list = new List<Unit>();
         foreach (var r in c.Party)
         {
-            var u = new Unit { Icon = CharacterNames.SpriteOf(r[7], _icons.RoyalsMoved), Form = r[7], Id = r[8], Side = Side.Player };
+            var u = new Unit { Icon = r[7], Form = r[7], Id = r[8], Side = Side.Player };
             _battle.Setup(u);
             HeroRecord.Apply(r, u);
             _battle.Recompute(u);

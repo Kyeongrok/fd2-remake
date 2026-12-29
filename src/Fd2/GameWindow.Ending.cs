@@ -224,7 +224,7 @@ internal sealed partial class GameWindow
     /// <summary>동료 한 사람 — sub_31C49 의 한 바퀴.</summary>
     private void AddMember(List<Shot> s, byte[] r, bool last, bool first)
     {
-        int form = CharacterNames.SpriteOf(HeroRecord.Form(r), _icons.RoyalsMoved), id = HeroRecord.Id(r), cls = r[32];
+        int form = HeroRecord.Form(r), id = HeroRecord.Id(r), cls = r[32];
         var stand = StandOf(form);
         var attack = MotionOf(form, 1);
         // 서기 모션 20 틱(앞은 sub_2E9A8 이 밝힌다 — 짐작으로 한 번 밝아지기)
@@ -245,7 +245,7 @@ internal sealed partial class GameWindow
     /// <summary>스태프 한 장 — 싸움 연출 sub_2E2B0(0,1) 뒤 이름 그림.</summary>
     private void AddDemo(List<Shot> s, int k)
     {
-        int a = CharacterNames.SpriteOf(DemoA[k], _icons.RoyalsMoved), b = CharacterNames.SpriteOf(DemoB[k], _icons.RoyalsMoved), bg = DemoBg[k];
+        int a = DemoA[k], b = DemoB[k], bg = DemoBg[k];
         var hitA = MotionOf(a, 1);
         var hitB = MotionOf(b, 1);
         double lenA = (hitA?.Frames.Sum(f => f.Hold) ?? 10) * ETick, lenB = (hitB?.Frames.Sum(f => f.Hold) ?? 10) * ETick;

@@ -29,7 +29,7 @@ internal sealed partial class GameWindow
     /// </summary>
     private (int Top, int Bottom)? _viewRows;
 
-    private const int ThroneScene = 32, ForestScene = 31;
+    private const int ThroneScene = Scene.ThroneScene, ForestScene = 31;
 
     private List<Cue>? _cues;
     private int _cue = -1;
@@ -321,7 +321,7 @@ internal sealed partial class GameWindow
     {
         if (r < 0 || r >= _scene.Roster.Count) return null;
         var e = _scene.Roster[r];
-        int icon = sprite ?? CharacterNames.SpriteOf(e.Icon, _icons.RoyalsMoved);
+        int icon = sprite ?? CharacterNames.SpriteOf(e.Icon, _scene.RoyalsMoved);
         if (icon >= _icons.Characters) return null;
         var u = new Unit { Icon = icon, Side = side, Facing = facing, X = e.X, Y = e.Y };
         (u.FromX, u.FromY) = (u.X, u.Y);

@@ -134,7 +134,7 @@ internal sealed partial class GameWindow
         for (int i = 0; i < rows.Count; i++) DrawText(rows[i], x, y + h * i / rows.Count + (h / rows.Count - rows[i].H) / 2);
     }
 
-    private int FaceOfRecord(byte[] r) => CharacterNames.SpriteOf(r[7], _icons.RoyalsMoved);
+    private int FaceOfRecord(byte[] r) => r[7];
 
     private void EndTownMenu(int row)
     {

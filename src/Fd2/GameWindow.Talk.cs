@@ -79,7 +79,7 @@ internal sealed partial class GameWindow
             }
             else if (p.Roster < _scene.Roster.Count) id = _scene.Roster[p.Roster].Icon;   // 프롤로그는 우리 자리가 없다
             else continue;
-            p.Speaker = CharacterNames.SpriteOf(id, _icons.RoyalsMoved);
+            p.Speaker = CharacterNames.SpriteOf(id, _scene.RoyalsMoved);
             p.Name ??= id < CharacterNames.Heroes ? CharacterNames.Of(id).Split('-')[0] : "";
         }
     }
