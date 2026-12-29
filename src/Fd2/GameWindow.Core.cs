@@ -328,13 +328,19 @@ internal sealed partial class GameWindow
     private const int MinTouchZoom = 1, MaxTouchZoom = 4, MaxFocusZoom = 5;
 
     /// <summary>
-    /// 폰 「고를 때 확대」 — 우리 편을 고르면 지도를 한 단계 당기고 그 사람을 가운데로, 행동을 마치거나 물리면 원래 배율로(사용자 요청).
+    /// 폰 「고를 때 확대」 — 우리 편을 고르면 지도를 설정한 만큼(<see cref="PickStep"/>) 당기고 그 사람을 가운데로, 행동을 마치거나 물리면 원래 배율로(사용자 요청).
     /// 다른 아군으로 바꿔 고르거나, 걸어서 자리가 바뀌면 다시 가운데로. 그 사이에 끈 지도는 그대로 둔다.
     /// </summary>
     private bool _focusZoom;
 
-    /// <summary>고를 때 확대가 당긴 단계 — 고를 때마다 1 에서 시작하고, 고르는 동안 두 손가락으로 바꾼다(저장된 배율은 그대로).</summary>
+    /// <summary>고를 때 확대가 당긴 단계 — 고를 때마다 설정한 값에서 시작하고, 고르는 동안 두 손가락으로 바꾼다(저장된 배율은 그대로).</summary>
     private int _focusStep = 1;
+
+    /// <summary>고를 때 확대로 더 당길 수 있는 가장 큰 배수 — 지금 지도 배율에서 5배까지.</summary>
+    private int MaxPickStep => Math.Min(3, MaxFocusZoom - Math.Clamp(_settings.TouchZoom, MinTouchZoom, MaxTouchZoom));
+
+    /// <summary>설정한 배수 — 지도를 이미 키워 두었으면 5배를 넘지 않게 줄인다.</summary>
+    private int PickStep => Math.Clamp(_settings.TouchPickStep, 1, MaxPickStep);
 
     private Unit? _focusWho;
     private (int X, int Y) _focusAt;
@@ -357,7 +363,7 @@ internal sealed partial class GameWindow
         }
         if (!_focusZoom)
         {
-            (_focusZoom, _focusStep, _focusWho) = (true, 1, null);
+            (_focusZoom, _focusStep, _focusWho) = (true, PickStep, null);
             Layout();
         }
         if (who.Moving || who.Path.Count > 0 || who == _focusWho && _focusAt == (who.X, who.Y)) return;

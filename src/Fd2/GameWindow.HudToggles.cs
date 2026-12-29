@@ -608,9 +608,13 @@ internal sealed partial class GameWindow
             case SetPlay or SetSpeed or SetView or SetControl:
                 // 줄마다 묶음을 달아 두고 지금 쪽 것만 넣는다
                 void Row(int group, (string, Action, (int, int, int, int)) row) { if (group == page) _menu.Add(row); }
-                Row(SetView, ($"고를 때 확대  [{(_settings.TouchPickZoom ? "켬" : "끔")}]", () =>
+                // 누를 때마다 끔 → +1배 → +2배 → +3배(지도가 이미 크면 5배까지만)
+                int mapZoom = Math.Clamp(_settings.TouchZoom, MinTouchZoom, MaxTouchZoom);
+                Row(SetView, ($"고를 때 확대  [{(_settings.TouchPickZoom ? $"+{PickStep}배 · {mapZoom} → {mapZoom + PickStep}배" : "끔")}]", () =>
                 {
-                    _settings.TouchPickZoom = !_settings.TouchPickZoom;
+                    int next = _settings.TouchPickZoom ? PickStep + 1 : 1;
+                    _settings.TouchPickZoom = next <= MaxPickStep;
+                    if (_settings.TouchPickZoom) _settings.TouchPickStep = next;
                     _settings.Save();
                     OpenTouchMenu(_menuIndex, page);
                 }, default));

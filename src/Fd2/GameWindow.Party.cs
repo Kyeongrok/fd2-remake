@@ -594,7 +594,7 @@ internal sealed partial class GameWindow
     /// <summary>measure 면 그리지 않고 화면에 다 들어가는지만.</summary>
     private bool DrawPartyDetailAt(Unit u, int g, List<Passive> passives, bool measure)
     {
-        int fs = Math.Max(14, 7 * g), small = Math.Max(12, fs * 5 / 6), lineH = 16 * g + 4 * g;
+        int fs = Math.Max(14, 7 * g), small = Math.Max(12, fs * 5 / 6), lineH = 16 * g + 4 * g, rowH = fs * 2;   // rowH — 물건 · 마법 줄
         int W = Math.Min(_clientW - 24, 16 * g * 30), x0 = (_clientW - W) / 2;
         Text.Image T(string s, uint c = 0xFFFFFFFF, int size = 0) => Text.Render(s, size > 0 ? size : fs, c, bold: size == 0);
         void Panel(int x, int y, int w, int h)
@@ -612,7 +612,13 @@ internal sealed partial class GameWindow
         var faces = Face(u.Icon);
         int faceW = faces is { Count: > 0 } ? faces[0].W * g : 0, faceH = faces is { Count: > 0 } ? faces[0].H * g : 0;
         if (faceW > W / 3) { faceH = faceH * (W / 3) / Math.Max(1, faceW); faceW = W / 3; }
-        int topH = Math.Max(faceH + 16, lineH * 5 + 16), listH = lineH * listRows + 24;
+        int faceBoxW = faceW > 0 ? faceW + 16 : 0;
+        int sx = x0 + faceBoxW + (faceBoxW > 0 ? 6 : 0), sw = W - (sx - x0);
+        int colW = T("명중 000  ").W;
+        int bw = Math.Min(sx + sw - 16 - (sx + 14 + colW * 2 + 8), fs * 16), bx = sx + sw - 16 - bw;   // 막대는 오른쪽에 알맞은 길이로
+        bool stacked = narrow || bw <= fs * 4;   // 폰 세로 · 오른쪽에 막대 자리가 없을 때 — LV 밑에 HP · MP 막대 두 줄(사용자 요청)
+        int statH = stacked ? rowH : lineH;
+        int topH = Math.Max(faceH + 16, lineH + statH * (stacked ? 6 : 4) + 16), listH = rowH * listRows + (narrow ? rowH / 2 : 0) + 24;
         var hint = T(TouchUi ? "누르면 목록으로" : "←→ 다른 사람 · Esc · Enter 목록으로", 0xFF9098A8, small);
         // 패시브 줄 — 아직 전투에 안 들어간 것은 흐리게
         var passiveLines = passives.OrderByDescending(p => p.Applied)
@@ -624,14 +630,12 @@ internal sealed partial class GameWindow
         FillRect(0, 0, _clientW, _clientH, 0x90000000);
 
         // 위 — 얼굴 · 이름 · 능력 · 막대
-        int faceBoxW = faceW > 0 ? faceW + 16 : 0;
         if (faceBoxW > 0)
         {
             Panel(x0, y0, faceBoxW, topH);
             var f = faces![0];
             BlitFit(f.Px, f.W, f.H, x0 + 8, y0 + (topH - faceH) / 2, faceW, faceH);
         }
-        int sx = x0 + faceBoxW + (faceBoxW > 0 ? 6 : 0), sw = W - (sx - x0);
         Panel(sx, y0, sw, topH);
         var name = NameImage(Battle.NameLine(u), g, 0xFFB8C8FF) ?? T(CharacterNames.Of(u.Icon).Split('-')[0], 0xFFB8C8FF);
         DrawText(name, sx + 14, y0 + 8);
@@ -640,13 +644,12 @@ internal sealed partial class GameWindow
         int cy = y0 + 8 + lineH;
         var stats = new[] { ($"LV {u.Level}", u.Team == 2 ? $"EX {u.Exp}" : ""), ($"공격 {u.Atk}", $"방어 {u.Def}"),
                             ($"명중 {u.Hit}", $"회피 {u.Evade}"), ($"속도 {u.Speed}", $"이동 {u.Move}") };
-        int colW = T("명중 000  ").W;
         for (int r = 0; r < stats.Length; r++)
         {
-            DrawText(T(stats[r].Item1, 0xFFC8F0B0), sx + 14, cy + r * lineH);
-            if (stats[r].Item2.Length > 0) DrawText(T(stats[r].Item2, 0xFFC8F0B0), sx + 14 + colW, cy + r * lineH);
+            int ry = cy + (stacked && r > 0 ? r + 2 : r) * statH;
+            DrawText(T(stats[r].Item1, 0xFFC8F0B0), sx + 14, ry);
+            if (stats[r].Item2.Length > 0) DrawText(T(stats[r].Item2, 0xFFC8F0B0), sx + 14 + colW, ry);
         }
-        int bw = Math.Min(sx + sw - 16 - (sx + 14 + colW * 2 + 8), fs * 16), bx = sx + sw - 16 - bw;   // 막대는 오른쪽에 알맞은 길이로
         void Bar(string label, int now, int max, uint color, int y)
         {
             var l = T(label);
@@ -657,7 +660,23 @@ internal sealed partial class GameWindow
             var n = T($"{Math.Max(0, now)} / {max}");
             DrawText(n, sx + sw - n.W - 16, y + lineH);
         }
-        if (bw > fs * 4)
+        // 숫자를 위에 얹은 막대 — 동료 목록과 같은 꼴 · 색
+        void WideBar(string label, int now, int max, uint color, int y)
+        {
+            var l = T(label);
+            var n = T($"{Math.Max(0, now)} / {max}", 0xFFFFFFFF, small);
+            DrawText(l, sx + 14, y);
+            int barX = sx + 14 + Math.Max(T("HP").W, T("MP").W) + fs / 3, barW = Math.Max(10, sx + sw - 16 - barX), bh = n.H + 4, by = y + (l.H - bh) / 2;
+            FillRect(barX, by, barW, bh, 0xFF10162C);
+            if (max > 0) FillRect(barX + 1, by + 1, (int)((long)(barW - 2) * Math.Clamp(now, 0, max) / max), bh - 2, color);
+            DrawText(n, barX + (barW - n.W) / 2, by + 2);
+        }
+        if (stacked)
+        {
+            WideBar("HP", u.Hp, u.MaxHp, 0xFFA87010, cy + statH);
+            WideBar("MP", u.Mp, u.MaxMp, 0xFF2F6FC0, cy + statH * 2);
+        }
+        else
         {
             Bar("HP", u.Hp, u.MaxHp, 0xFFF0D040, cy);
             Bar("MP", u.Mp, u.MaxMp, MpColor, cy + lineH * 2);
@@ -686,11 +705,12 @@ internal sealed partial class GameWindow
         for (int i = 0; i < items.Count; i++)
         {
             var (id, on) = items[i];
-            int ry = iy + (i + 1) * lineH;
-            var mark = T(on ? "E" : " ", 0xFFFF9070);
-            DrawText(mark, colX0, ry);
-            var nm = NameImage(181 + id, g, on ? EquippedColor : 0xFFB8C8FF) ?? T(GameNames.Item(id), on ? EquippedColor : 0xFFB8C8FF);   // 장비한 것은 빨강(원작, w-139)
-            int nx = colX0 + T("E ").W;
+            int ry = iy + (i + 1) * rowH;
+            // 왼쪽에 물건 그림(장비 중이면 빨간 바탕), 이름은 마법과 같은 글 크기(사용자 요청)
+            var nm = T(GameNames.Item(id), on ? EquippedColor : 0xFFB8C8FF);   // 장비한 것은 빨강(원작, w-139)
+            var icon = IconImage(ItemIcon(id, on), rowH - 4) ?? T(on ? "E " : "  ", 0xFFFF9070);
+            DrawText(icon, colX0, ry + (nm.H - icon.H) / 2);
+            int nx = colX0 + icon.W;
             DrawText(nm, nx, ry);
             string eff = ItemEffect(id);
             if (eff.Length > 0)
@@ -700,13 +720,13 @@ internal sealed partial class GameWindow
                 DrawText(e, ex, ry + (nm.H - e.H) / 2);
             }
         }
-        if (items.Count == 0) DrawText(T("없음", 0xFF8090B0), colX0, iy + lineH);
+        if (items.Count == 0) DrawText(T("없음", 0xFF8090B0), colX0, iy + rowH);
 
-        int sy = narrow ? iy + (rowsLeft + 1) * lineH + lineH / 2 : iy;
+        int sy = narrow ? iy + (rowsLeft + 1) * rowH + rowH / 2 : iy;
         DrawText(T($"마법 {spells.Count}", 0xFFFFE070), colX1, sy);
         for (int i = 0; i < spells.Count; i++)
         {
-            int m = spells[i], ry = sy + (i + 1) * lineH;
+            int m = spells[i], ry = sy + (i + 1) * rowH;
             bool can = _battle.SpellOf(m) is { } s && u.Mp >= s.Mp;
             DrawText(T(SpellNames.Of(m), can ? 0xFFB8C8FF : 0xFF6878A0), colX1, ry);
             if (_battle.SpellOf(m) is { } si)
@@ -715,7 +735,7 @@ internal sealed partial class GameWindow
                 DrawText(mp, colX1 + colW1 - mp.W, ry);
             }
         }
-        if (spells.Count == 0) DrawText(T("없음", 0xFF8090B0), colX1, sy + lineH);
+        if (spells.Count == 0) DrawText(T("없음", 0xFF8090B0), colX1, sy + rowH);
 
         var who = T($"{_partyIndex + 1} / {_party.Count}", 0xFF9098A8, small);
         DrawText(who, x0 + W - who.W - 8, ly + listH + 6);

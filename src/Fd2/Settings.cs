@@ -64,6 +64,9 @@ internal sealed class Settings
     /// <summary>폰 「고를 때 확대」 — 우리 편을 고르면 행동을 마칠 때까지 지도를 한 단계 당긴다(사용자 요청). 기본 켬 — 기본이 끔이던 때 저장된 값(TouchFocusZoom)을 읽지 않게 이름을 바꿨다.</summary>
     public bool TouchPickZoom { get; set; } = true;
 
+    /// <summary>「고를 때 확대」가 당기는 배수(1~3) — 지금 지도 배율에 더한다(사용자 요청). 기본 1.</summary>
+    public int TouchPickStep { get; set; } = 1;
+
     /// <summary>윈도우판을 폰과 같은 화면으로(큰 글 · ESC · 메뉴 단추 · 지도 끌기) — 설정 「모바일 화면으로 보기」(사용자 요청). 폰은 늘 이 화면.</summary>
     public bool MobileView { get; set; }
 
