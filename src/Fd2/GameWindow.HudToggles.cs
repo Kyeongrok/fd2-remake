@@ -895,7 +895,7 @@ internal sealed partial class GameWindow
 /// <summary>
 /// 지도 아래 빈 곳의 안 움직인 아군(모드 「지도 아래 남은 아군」, 기본 켬, w-166) — 지도를 줄여 아래가 까맣게 비면
 /// 그 띠에 아직 안 움직인 우리 편을 작은 카드(지도 그림 · 원작 글꼴 이름 · 아래 얇은 체력 막대)로 한 줄에 넷까지 보인다.
-/// 더 있으면 좌우로 끌어 넘긴다(fb-92 — 예전엔 큰 카드라 한 명만 보였다). 누르면 커서가 그 사람에게.
+/// 더 있으면 좌우로 끌어 넘긴다(fb-92 — 예전엔 큰 카드라 한 명만 보였다). 누르면 그 사람을 골라 이동 범위를 띄운다.
 /// 띠가 카드 하나보다 낮으면 그리지 않는다. 우리 차례에 고르는 동안만.
 /// </summary>
 internal sealed partial class GameWindow
@@ -1044,16 +1044,14 @@ internal sealed partial class GameWindow
         foreach (var (r, who) in _readyBelow)
             if (InRect(r, p.X, p.Y) && who.Hp > 0)
             {
-                // 커서가 이미 그 사람에게 있으면(한 번 더 누름) 지도에서 누른 것처럼 골라 이동 범위를 띄운다(w-180)
-                if (_cursor == (who.X, who.Y) && _bs == BattleState.Select && who != _actor && Ready(who))
+                _cursor = (who.X, who.Y); _centerCursor = true; _mouseMoved = false;
+                // 한 번만 눌러도 지도에서 누른 것처럼 골라 이동 범위를 띄운다(w-218, 전에는 두 번 — w-180). 대상을 겨누는 중이면 커서만
+                if (_bs == BattleState.Select && who != _actor && Ready(who))
                 {
                     _selected = who; BeginMove(who);
                     _readyPeek = false;   // 덮어 띄운 띠는 닫아 범위가 보이게
-                    _centerCursor = true; _mouseMoved = false;
-                    PlaySfx(Sound.UiBank, Sound.Cursor);
                     break;
                 }
-                _cursor = (who.X, who.Y); _centerCursor = true; _mouseMoved = false;
                 PlaySfx(Sound.UiBank, Sound.Cursor);
                 break;
             }

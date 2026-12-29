@@ -650,37 +650,20 @@ internal sealed partial class GameWindow
             DrawText(T(stats[r].Item1, 0xFFC8F0B0), sx + 14, ry);
             if (stats[r].Item2.Length > 0) DrawText(T(stats[r].Item2, 0xFFC8F0B0), sx + 14 + colW, ry);
         }
+        // 숫자를 위에 얹은 막대 — 동료 목록과 같은 꼴 · 색(사용자 요청). 세로 화면은 LV 밑에 넓게, 그 밖은 오른쪽에
         void Bar(string label, int now, int max, uint color, int y)
         {
-            var l = T(label);
-            DrawText(l, bx, y);
-            int barX = bx + l.W + 6, barW = Math.Max(10, bw - l.W - 6), bh = Math.Max(6, g * 5);
-            FillRect(barX, y + (l.H - bh) / 2, barW, bh, 0xFF203060);
-            if (max > 0) FillRect(barX, y + (l.H - bh) / 2, barW * Math.Clamp(now, 0, max) / max, bh, color);
-            var n = T($"{Math.Max(0, now)} / {max}");
-            DrawText(n, sx + sw - n.W - 16, y + lineH);
-        }
-        // 숫자를 위에 얹은 막대 — 동료 목록과 같은 꼴 · 색
-        void WideBar(string label, int now, int max, uint color, int y)
-        {
+            int x = stacked ? sx + 14 : bx;
             var l = T(label);
             var n = T($"{Math.Max(0, now)} / {max}", 0xFFFFFFFF, small);
-            DrawText(l, sx + 14, y);
-            int barX = sx + 14 + Math.Max(T("HP").W, T("MP").W) + fs / 3, barW = Math.Max(10, sx + sw - 16 - barX), bh = n.H + 4, by = y + (l.H - bh) / 2;
+            DrawText(l, x, y);
+            int barX = x + Math.Max(T("HP").W, T("MP").W) + fs / 3, barW = Math.Max(10, sx + sw - 16 - barX), bh = n.H + 4, by = y + (l.H - bh) / 2;
             FillRect(barX, by, barW, bh, 0xFF10162C);
             if (max > 0) FillRect(barX + 1, by + 1, (int)((long)(barW - 2) * Math.Clamp(now, 0, max) / max), bh - 2, color);
             DrawText(n, barX + (barW - n.W) / 2, by + 2);
         }
-        if (stacked)
-        {
-            WideBar("HP", u.Hp, u.MaxHp, 0xFFA87010, cy + statH);
-            WideBar("MP", u.Mp, u.MaxMp, 0xFF2F6FC0, cy + statH * 2);
-        }
-        else
-        {
-            Bar("HP", u.Hp, u.MaxHp, 0xFFF0D040, cy);
-            Bar("MP", u.Mp, u.MaxMp, MpColor, cy + lineH * 2);
-        }
+        Bar("HP", u.Hp, u.MaxHp, 0xFFA87010, cy + (stacked ? statH : 0));
+        Bar("MP", u.Mp, u.MaxMp, 0xFF2F6FC0, cy + (stacked ? statH * 2 : statH));
 
         // 아래 — 물건 | 마법
         int ly = y0 + topH + 8;
