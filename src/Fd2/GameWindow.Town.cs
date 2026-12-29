@@ -239,7 +239,7 @@ internal sealed partial class GameWindow
     {
         if (_clientW >= _clientH) return false;
         int c = _sellCatTo == null ? -1 : _sellCatRects.FindIndex(r => x >= r.X && y >= r.Y && x < r.X + r.W && y < r.Y + r.H);
-        if (c >= 0) { _sellCatTo!(c); return true; }   // 팔기 장비품 · 소모품 탭(w-186)
+        if (c >= 0) { _sellCatTo!(c); return true; }   // 팔기 장비품 · 소모품 · 기타 탭(w-186 · w-220)
         if (_shopTab < 0 || _tabShop is not { } shop) return false;
         int k = _shopTabRects.FindIndex(r => x >= r.X && y >= r.Y && x < r.X + r.W && y < r.Y + r.H);
         if (k < 0) return false;
@@ -280,7 +280,7 @@ internal sealed partial class GameWindow
         _mouseMoved = false;   // 뗀 자리의 줄이 골라지지 않게
         if (Math.Abs(dx) < _clientW / 8) return true;   // 조금 끌다 말았다 — 아무 일도 없다
         int step = dx < 0 ? 1 : -1;
-        if (!_partyOpen && _sellCatTo is { } cat) { cat(Math.Clamp(_sellCat + step, 0, 1)); return true; }
+        if (!_partyOpen && _sellCatTo is { } cat) { cat(Math.Clamp(_sellCat + step, 0, SellCats.Length - 1)); return true; }
         if (_tabShop is not { } shop) return true;
         int to = (_partyOpen ? 2 : _shopTab) + step;
         if (to < 0 || to >= ShopTabs.Length) return true;
@@ -456,48 +456,65 @@ internal sealed partial class GameWindow
         TownBanner($" 공통 가방에 넣었습니다{GoldTail}", back);
     }
 
-    /// <summary>팔기 목록의 장비품(0) · 소모품(1) 쪽(w-186), 쪽마다 물건 수, 쪽 바꾸기(팔기 목록이 아니면 null). 폰 세로는 탭 줄, 그 밖은 목록 첫 줄.</summary>
+    /// <summary>팔기 목록의 장비품(0) · 소모품(1) · 기타(2, 보석 · 훈장 …) 쪽(w-186 · w-220), 쪽마다 물건 수, 쪽 바꾸기(팔기 목록이 아니면 null). 폰 세로는 탭 줄, 그 밖은 목록 첫 줄.</summary>
     private int _sellCat;
-    private readonly int[] _sellCatCount = new int[2];
+    private static readonly string[] SellCats = ["장비품", "소모품", "기타"];
+    private readonly int[] _sellCatCount = new int[3];
     private Action<int>? _sellCatTo;
     private readonly List<(int X, int Y, int W, int H)> _sellCatRects = new();
 
-    private bool IsGear(int item) => _tables!.Items[item].Kind < 32;
+    /// <summary>팔기 쪽 — 장비품 0 · 쓰면 없어지는 것 1 · 그 밖(보석 · 강석 · 훈장 · 눈 …) 2.</summary>
+    private int SellCatOf(int item) => _tables!.Items[item] is var it && it.Kind < 32 ? 0 : ConsumedItem(it.Use) ? 1 : 2;
 
     /// <summary>
-    /// 팔기 목록 머리 — 물건을 장비품 · 소모품으로 나누고 이번 쪽을 정한다(cat −1 이면 장비품, 없으면 소모품). 쪽 바꾸기를 걸고,
-    /// 폰 세로가 아니면 「◀ [장비품 n]  소모품 n ▶」 줄을 넣는다. 이번 쪽 물건만 돌려준다.
+    /// 팔기 목록 머리 — 물건을 장비품 · 소모품 · 기타로 나누고 이번 쪽을 정한다(cat −1 이면 물건이 있는 첫 쪽). 쪽 바꾸기를 걸고,
+    /// 폰 세로가 아니면 「◀ [장비품 n]  소모품 n  기타 n ▶」 줄을 넣는다. 이번 쪽 물건만 돌려준다.
     /// </summary>
     private List<T> SellCategory<T>(List<T> all, Func<T, int> itemOf, int cat, Action<int> reopen)
     {
-        _sellCatCount[0] = all.Count(a => IsGear(itemOf(a)));
-        _sellCatCount[1] = all.Count - _sellCatCount[0];
-        _sellCat = cat is 0 or 1 ? cat : _sellCatCount[0] > 0 ? 0 : 1;
+        for (int k = 0; k < SellCats.Length; k++) _sellCatCount[k] = all.Count(a => SellCatOf(itemOf(a)) == k);
+        _sellCat = cat >= 0 && cat < SellCats.Length ? cat : Math.Max(0, Array.FindIndex(_sellCatCount, n => n > 0));
         int now = _sellCat;
         _sellCatTo = k => { if (k != now) { PlaySfx(Sound.UiBank, Sound.Cursor); reopen(k); } };
         if (!(TouchUi && _clientW < _clientH))
         {
-            string Tab(int k) => k == now ? $"[{(k == 0 ? "장비품" : "소모품")} {_sellCatCount[k]}]" : $" {(k == 0 ? "장비품" : "소모품")} {_sellCatCount[k]} ";
-            _menu.Add(($"◀ {Tab(0)}   {Tab(1)} ▶", () => reopen(1 - now), default));
+            string Tab(int k) => k == now ? $"[{SellCats[k]} {_sellCatCount[k]}]" : $" {SellCats[k]} {_sellCatCount[k]} ";
+            _menu.Add(($"◀ {string.Join("   ", Enumerable.Range(0, SellCats.Length).Select(Tab))} ▶", () => reopen((now + 1) % SellCats.Length), default));
         }
-        var list = all.Where(a => IsGear(itemOf(a)) == (now == 0)).ToList();
-        if (list.Count == 0) _menu.Add(($"팔 {(now == 0 ? "장비품" : "소모품")}이 없습니다", () => { }, default));
+        var list = all.Where(a => SellCatOf(itemOf(a)) == now).ToList();
+        if (list.Count == 0) _menu.Add(($"팔 {(now == 2 ? "기타 물건" : SellCats[now])}이 없습니다", () => { }, default));
         return list;
     }
 
-    /// <summary>공통 가방 물건을 판다 — 물건마다 한 줄(개수), 장비품 · 소모품 쪽으로 나눠(w-186).</summary>
+    /// <summary>동료 가방에 든 기타 물건(보석 · 훈장 …) — 공통 가방에 안 모이므로 공통 가방 팔기의 「기타」 쪽에 임자와 함께 보인다(w-220).</summary>
+    private List<(int Item, int Member, int Slot)> OthersInBags() =>
+        _campaign is not { } c ? [] : [.. from m in Enumerable.Range(0, c.Party.Count)
+                                          let bag = Town.Bag(c.Party[m])
+                                          from k in Enumerable.Range(0, bag.Count)
+                                          where !bag[k].Equipped && SellCatOf(bag[k].Item) == 2
+                                          select (bag[k].Item, m, k)];
+
+    /// <summary>공통 가방 물건을 판다 — 물건마다 한 줄(개수), 장비품 · 소모품 · 기타 쪽으로 나눠(w-186). 기타에는 동료가 가진 것도(w-220).</summary>
     private void OpenSellPool(ShopInfo shop, int page, int cat = -1)
     {
-        if (_town is not { } t) return;
+        if (_town is not { } t || _campaign is not { } camp) return;
         void Back() => OpenSellWho(shop, page);
-        if (Pool.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner(" 공통 가방이 비었습니다", Back); return; }
+        var others = OthersInBags();
+        if (Pool.Count + others.Count == 0) { PlaySfx(Sound.UiBank, 7); TownBanner(" 공통 가방이 비었습니다", Back); return; }
         BeginTownMenu(Back);
         _menu.Add((GoldLine("공통 가방 — 팔 물건"), () => { }, default));
-        var items = SellCategory(Pool.Distinct().ToList(), i => i, cat, k => OpenSellPool(shop, page, k));
+        var items = SellCategory(Pool.Distinct().Select(i => (Item: i, Member: -1, Slot: -1)).Concat(others).ToList(), i => i.Item, cat, k => OpenSellPool(shop, page, k));
         cat = _sellCat;
-        foreach (int item in items)
+        foreach (var (id, member, slot) in items)
         {
-            int id = item;
+            if (member >= 0)
+            {
+                _menuIcons[_menu.Count] = ItemIcon(id);
+                _menuGlyphs[_menu.Count] = 181 + id;
+                _menu.Add(($"{t.SellPrice(id)}원	{CharacterNames.Of(HeroRecord.Id(camp.Party[member])).Split('-')[0]}  {ItemEffect(id)}", () => AskSell(id, t.SellPrice(id), () => OpenSellPool(shop, page, cat), _ =>
+                    SellOne(t, camp, member, slot, id, () => { if (Pool.Count + OthersInBags().Count > 0) OpenSellPool(shop, page, cat); else Back(); })), default));
+                continue;
+            }
             _menuIcons[_menu.Count] = ItemIcon(id);
             _menuGlyphs[_menu.Count] = 181 + id;
             _menu.Add(($"{t.SellPrice(id)}원	× {Pool.Count(x => x == id)}  {ItemEffect(id)}", () => AskSell(id, t.SellPrice(id), () => OpenSellPool(shop, page, cat), n =>
@@ -510,7 +527,7 @@ internal sealed partial class GameWindow
                 _battle.Gold = c.Gold;
                 PlaySfx(Sound.UiBank, 5);
                 StartDeal();
-                TownBanner($" {sold}개 팔았습니다 +{t.SellPrice(id) * sold}원 — 남은 것 {Pool.Count(x => x == id)}개{GoldTail}", () => { if (Pool.Count > 0) OpenSellPool(shop, page, cat); else Back(); });
+                TownBanner($" {sold}개 팔았습니다 +{t.SellPrice(id) * sold}원 — 남은 것 {Pool.Count(x => x == id)}개{GoldTail}", () => { if (Pool.Count + OthersInBags().Count > 0) OpenSellPool(shop, page, cat); else Back(); });
             }, Pool.Count(x => x == id)), default));
         }
         _menu.Add(("돌아가기", Back, default));
@@ -661,7 +678,8 @@ internal sealed partial class GameWindow
         BeginTownMenu(Back);
         (_shopTab, _tabShop) = (1, shop);
         _menu.Add((GoldLine("누구 물건을 파나"), () => { }, default));
-        if (_settings.SharedBag && Pool.Count > 0) _menu.Add(($"공통 가방  {Pool.Count}개", () => OpenSellPool(shop, page), default));
+        int shared = Pool.Count + OthersInBags().Count;   // 보석 · 훈장은 동료 가방에 있어도 여기서 판다(w-220)
+        if (_settings.SharedBag && shared > 0) _menu.Add(($"공통 가방  {shared}개", () => OpenSellPool(shop, page), default));
         foreach (int i in Enumerable.Range(0, c.Party.Count).Skip(page * TownPage).Take(TownPage))
         {
             var r = c.Party[i];
@@ -672,6 +690,17 @@ internal sealed partial class GameWindow
         AddPager(c.Party.Count, page, p => OpenSellWho(shop, p));
         _menu.Add(("돌아가기", Back, default));
         EndTownMenu(1);
+    }
+
+    /// <summary>동료 가방 한 칸을 판다.</summary>
+    private void SellOne(Town t, Campaign c, int member, int slot, int item, Action back)
+    {
+        int gain = t.SellPrice(item);
+        t.Sell(member, slot);
+        _battle.Gold = c.Gold;
+        PlaySfx(Sound.UiBank, 5);
+        StartDeal();
+        TownBanner($"1개 팔았습니다 +{gain}원{GoldTail}", back);
     }
 
     private void OpenSellItem(ShopInfo shop, int page, int member, int cat = -1)
@@ -694,14 +723,7 @@ internal sealed partial class GameWindow
             _menuIcons[_menu.Count] = ItemIcon(item, bag[k].Equipped);
             _menuGlyphs[_menu.Count] = 181 + item;
             _menu.Add(($"{t.SellPrice(item)}원	{(bag[k].Equipped ? "(장비) " : "")}{ItemEffect(item)}", () => AskSell(item, t.SellPrice(item), () => OpenSellItem(shop, page, member, cat), _ =>
-            {
-                int gain = t.SellPrice(item);
-                t.Sell(member, slot);
-                _battle.Gold = c.Gold;
-                PlaySfx(Sound.UiBank, 5);
-                StartDeal();
-                TownBanner($"1개 팔았습니다 +{gain}원{GoldTail}", () => OpenSellItem(shop, page, member, cat));
-            }), default));
+                SellOne(t, c, member, slot, item, () => OpenSellItem(shop, page, member, cat))), default));
         }
         _menu.Add(("돌아가기", Back, default));
         EndTownMenu(SellFirstRow);

@@ -747,7 +747,7 @@ internal sealed partial class GameWindow
             if (townRow && vk is Win32.VK_LEFT or Win32.VK_RIGHT) vk = vk == Win32.VK_RIGHT ? Win32.VK_UP : Win32.VK_DOWN;   // 마을 건물은 줄 차례가 그림에서 반시계라 오른쪽이 앞 줄 = 시계 방향(사용자 요청)
             else if ((AskBoxOpen || _townButtons) && vk is Win32.VK_LEFT or Win32.VK_RIGHT) vk = vk == Win32.VK_LEFT ? Win32.VK_UP : Win32.VK_DOWN;   // YES · NO · 건물 네 단추는 좌우로
             else if (_sellQty is { } q && vk is Win32.VK_LEFT or Win32.VK_RIGHT) { q(vk == Win32.VK_LEFT ? -1 : +1); return true; }   // 팔 수량(w-168)
-            else if (_sellCatTo is { } sc && vk is Win32.VK_LEFT or Win32.VK_RIGHT) { sc(vk == Win32.VK_LEFT ? 0 : 1); return true; }   // 팔기 장비품 · 소모품(w-186)
+            else if (_sellCatTo is { } sc && vk is Win32.VK_LEFT or Win32.VK_RIGHT) { sc(Math.Clamp(_sellCat + (vk == Win32.VK_LEFT ? -1 : 1), 0, SellCats.Length - 1)); return true; }   // 팔기 장비품 · 소모품(w-186)
             if (MemberGrid && vk is (Win32.VK_UP or Win32.VK_DOWN or Win32.VK_LEFT or Win32.VK_RIGHT))
             {
                 _menuScrolledByDrag = false;
@@ -2713,14 +2713,14 @@ internal sealed partial class GameWindow
             _sellCatRects.Clear();
             if (_sellCatTo != null)
             {
-                // 팔기 — 장비품 · 소모품 탭(w-186)
+                // 팔기 — 장비품 · 소모품 · 기타 탭(w-186 · w-220)
                 FillRect(0, top, _clientW, tabH, 0xFF18213F);
-                for (int k = 0; k < 2; k++)
+                for (int k = 0; k < SellCats.Length; k++)
                 {
-                    var tab = (X: _clientW * k / 2, Y: top, W: _clientW / 2, H: tabH);
+                    var tab = (X: _clientW * k / SellCats.Length, Y: top, W: _clientW / SellCats.Length, H: tabH);
                     _sellCatRects.Add(tab);
                     bool on = k == _sellCat;
-                    var word = Text.Render($"{(k == 0 ? "장비품" : "소모품")} {_sellCatCount[k]}", (int)(15 * ui), on ? 0xFFE8C870 : 0xFFC4CAE6, bold: on);
+                    var word = Text.Render($"{SellCats[k]} {_sellCatCount[k]}", (int)(15 * ui), on ? 0xFFE8C870 : 0xFFC4CAE6, bold: on);
                     DrawText(word, tab.X + (tab.W - word.W) / 2, tab.Y + (tab.H - word.H) / 2);
                     if (on) FillRect(tab.X, tab.Y + tab.H - 3, tab.W, 3, 0xFFE8C870);
                 }
