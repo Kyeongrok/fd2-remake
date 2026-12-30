@@ -386,7 +386,7 @@ internal sealed partial class GameWindow
         if (_viewRows is ({ } top, { } bottom))
         {
             // 그 막의 줄 바깥은 검게
-            int y0 = _offY + (top * T - _camY) * _zoom, y1 = _offY + (bottom * T - _camY) * _zoom;
+            int y0 = _offY + Z(top * T - _camY), y1 = _offY + Z(bottom * T - _camY);
             if (y0 > 0) FillRect(0, 0, _clientW, y0, 0xFF000000);
             if (y1 < _clientH) FillRect(0, y1, _clientW, _clientH - y1, 0xFF000000);
         }

@@ -1094,7 +1094,7 @@ internal sealed partial class GameWindow
     private bool _phaseArtTried;
 
     /// <summary>모자이크를 하려면 지도도 CPU 로 찍는다(윈도우는 평소 GPU 지도).</summary>
-    private bool PhaseFxOn => _bs == BattleState.Phase;
+    private bool PhaseFxOn => _bs == BattleState.Phase || _teleLeg != null && !_mapHi;   // 전송 빛기둥도 지도 색을 표로 바꾼다(고해상도 지도는 흰빛만 겹친다)
 
     private void LoadPhaseArt()
     {
@@ -1137,7 +1137,7 @@ internal sealed partial class GameWindow
         int frame = Math.Min(8, (int)(t / PlateStep)), fall = 0;
         double drop = t - 9 * PlateStep - PlateHold;
         if (drop >= 0) { int k = (int)(drop / PlateDrop); if (k >= PlateFall.Length) return; fall = PlateFall[k]; }
-        int s = Math.Max(1, _zoom), cx = _clientW / 2, cy = _clientH / 2;
+        int s = Math.Clamp(_clientW / 90, 1, Math.Max(1, (int)_zoom)), cx = _clientW / 2, cy = _clientH / 2;   // 판(80점쯤)이 좁은 화면에서 잘리지 않게
         int x = cx + (120 - 160) * s, y = cy + (84 + fall - 100) * s;
         var (pp, pw, ph) = _phaseArt[PlateFirst + frame];
         BlitScaled(pp, pw, ph, x, y, s, 0, 0, _fbW, _fbH);
@@ -1162,11 +1162,12 @@ internal sealed partial class GameWindow
         else if ((t -= 17 * PhaseStep) < 0) { int n = 16 - (int)((t + 17 * PhaseStep) / PhaseStep); block = Math.Max(1, n + 1); dark = Math.Max(0, n - 1); }
         else slideOut = Math.Min(5, 1 + (int)(t / PhaseSlide));   // 남은 시간 — 글이 양옆으로 빠진다
 
-        int s = Math.Max(1, _zoom), cx = _clientW / 2, cy = _clientH / 2;
+        int s = Math.Max(1, (int)_zoom), cx = _clientW / 2, cy = _clientH / 2;
         if (block > 1 || dark > 0) Mosaic(block * s, dark);
         int off = slideIn < 5 ? (4 - slideIn) * 25 : slideOut * 25;   // 원작 sub_1F42D 의 25 점씩
         var (wp, ww, wh) = _phaseArt[_phaseWho];
         var (pp, pw, ph) = _phaseArt[PhaseWord];
+        s = Math.Clamp(_clientW / 150, 1, s);   // 글(142점쯤)이 폰 세로 화면에서 양옆이 잘리지 않게(w-222)
         int y = cy + (86 - 100) * s;
         BlitScaled(wp, ww, wh, cx + (89 - 160 - off) * s, y, s, 0, 0, _fbW, _fbH);
         BlitScaled(pp, pw, ph, cx + (169 - 160 + off) * s, y, s, 0, 0, _fbW, _fbH);
@@ -1995,7 +1996,7 @@ internal sealed partial class GameWindow
         if (_battle.SpellOf(_pendingSpell) == null) return;
         var hit = new HashSet<Unit>();
         foreach (var c in _attackTiles) hit.UnionWith(_battle.SpellTargets(a, _pendingSpell, c));
-        int cell = T * _zoom, fs = Math.Max(11, cell * 2 / 5);
+        int cell = Cell, fs = Math.Max(11, cell * 2 / 5);
         foreach (var t in hit)
         {
             if (t.MaxHp <= 0 || _battle.Expected(a, _pendingSpell, t) is not { } e || e.Heal && e.Max <= 0) continue;
@@ -2047,12 +2048,12 @@ internal sealed partial class GameWindow
     private List<(int X, int Y)> _freeStops = new();
 
     private (int X, int Y) TileScreen(int tx, int ty) =>
-        (_offX + (tx * T - _camX) * _zoom, _offY + (ty * T - _camY) * _zoom);
+        (_offX + Z(tx * T - _camX), _offY + Z(ty * T - _camY));
 
     private void FillTile((int X, int Y) t, uint argb)
     {
         var (sx, sy) = TileScreen(t.X, t.Y);
-        int cell = T * _zoom, gap = argb == ReachLight ? 0 : 1;   // 밝히기는 칸 사이 틈 없이(원작)
+        int cell = Cell, gap = argb == ReachLight ? 0 : 1;   // 밝히기는 칸 사이 틈 없이(원작)
         FillRect(sx + gap, sy + gap, cell - 2 * gap, cell - 2 * gap, argb);
     }
 
@@ -2088,13 +2089,13 @@ internal sealed partial class GameWindow
     private void DrawBattleHud()
     {
         if (!InBattle) return;
-        int cell = T * _zoom;
+        int cell = Cell;
         bool town = InTownView;   // 마을 그림 위에는 메뉴 · 알림만
-        foreach (var u in _scene.Units.Where(u => !town && _showGauges && u.MaxHp > 0 && u.Hp > 0 && !Lurking(u)))
+        foreach (var u in _scene.Units.Where(u => !town && _showGauges && u.MaxHp > 0 && u.Hp > 0 && u != _teleUnit && !Lurking(u)))
         {
-            int sx = _offX + (int)Math.Round((u.DrawX * T - _camX) * _zoom);
-            int sy = _offY + (int)Math.Round((u.DrawY * T - _camY) * _zoom);
-            int bh = Math.Max(3, _zoom);
+            int sx = _offX + Z(u.DrawX * T - _camX);
+            int sy = _offY + Z(u.DrawY * T - _camY);
+            int bh = Math.Max(3, (int)_zoom);
             // 우리 편은 체력 막대 아래에 경험치 막대(0~100, 사용자 요청) — 그만큼 체력 막대를 올린다
             int eh = u.Team == 2 ? Math.Max(2, bh * 2 / 3) : 0, hy = sy + cell - bh - eh - 1;
             FillRect(sx + 2, hy, cell - 4, bh, 0xC0000000);
@@ -2191,7 +2192,7 @@ internal sealed partial class GameWindow
             {
                 // 폭을 넘으면(세로 화면) 이름은 윗줄, 글은 폭에 맞춰 줄을 나눈다(사용자 요청)
                 var rows = new List<Text.Image>();
-                if (name != null) rows.Add(name);
+                if (name != null) rows.AddRange(NameRows(_bannerName, Math.Max(2, fs * 2 / Font16.Size), 0xFFFFE070, _clientW - 16));   // 원본 글꼴 글도 폭에 맞춰(w-222)
                 if (_banner.Trim().Length > 0) rows.AddRange(Wrap(_banner.Trim(), fs * 2, _clientW - 16).Select(l => Text.Render(l, fs * 2, 0xFFFFE070)));
                 int total = rows.Sum(r => r.H), ry = _clientH / 2 - total / 2;
                 FillRect(0, ry - fs, _clientW, total + fs * 2, 0xA0000000);
@@ -2208,7 +2209,7 @@ internal sealed partial class GameWindow
     private void DrawCursor()
     {
         var (sx, sy) = TileScreen(_cursor.X, _cursor.Y);
-        int cell = T * _zoom, len = cell / 3, t = 2 * Math.Max(2, _zoom);
+        int cell = Cell, len = cell / 3, t = 2 * Math.Max(2, (int)_zoom);
         uint c = CursorColor;
         FillRect(sx, sy, len, t, c); FillRect(sx, sy, t, len, c);
         FillRect(sx + cell - len, sy, len, t, c); FillRect(sx + cell - t, sy, t, len, c);
@@ -2574,10 +2575,10 @@ internal sealed partial class GameWindow
         var (sx, sy) = _stage == MenuStage.System ? TileScreen(_sysAt.X, _sysAt.Y) : TileScreen(_actor!.X, _actor.Y);
         if (_buttons is not { Count: > 3 * 15 + 2 } bank) { DrawTextCross(sx, sy); return; }
 
-        int z = _zoom, blink = (int)(_time * 18.2 / 4) & 1;
+        int z = (int)_zoom, blink = (int)(_time * 18.2 / 4) & 1;
         // 폰은 단추를 크게(사용자 요청) — 칸 가운데를 두고 벌려 놓고, 화면 밖으로 나가면 안으로 민다
         int s = TouchUi ? Math.Max(z * 3 / 2, Math.Min(_clientW, _clientH) / 150) : z;
-        int cx = sx + 12 * z, cy = sy + 12 * z;
+        int cx = sx + Cell / 2, cy = sy + Cell / 2;
         var slots = sys
             ? new[] { (Dir.Up, _sysButtons[0], 0, -20), (Dir.Left, _sysButtons[1], -24, 2), (Dir.Right, _sysButtons[2], 24, 2), (Dir.Down, _sysButtons[3], 0, 24) }
             : new[] { (Dir.Up, Buttons.Attack, 0, -20), (Dir.Left, Buttons.Magic, -24, 2), (Dir.Right, Buttons.Item, 24, 2), (Dir.Down, Buttons.Rest, 0, 24) };
@@ -2615,7 +2616,7 @@ internal sealed partial class GameWindow
     /// <summary>그림이 없을 때의 십자 메뉴 — 노란 테두리 · 빨강 바탕(고른 단추는 파랑) 글자 단추.</summary>
     private void DrawTextCross(int sx, int sy)
     {
-        int cell = T * _zoom, border = Math.Max(2, _zoom);
+        int cell = Cell, border = Math.Max(2, (int)_zoom);
         for (int i = 0; i < _menu.Count; i++)
         {
             var (dx, dy) = SlotOf(_menu[i].Label) switch { Dir.Up => (0, -1), Dir.Left => (-1, 0), Dir.Right => (1, 0), _ => (0, 1) };
@@ -2648,7 +2649,7 @@ internal sealed partial class GameWindow
         if (_stage == MenuStage.Mobile && TouchUi && _clientW < _clientH && _menu.Count > 1) { DrawMobileSheet(); return; }
         var (sx, sy) = _actor is { } u ? TileScreen(u.X, u.Y) : TileScreen(_cursor.X, _cursor.Y);
         if (InTownView) (sx, sy) = (_clientW, 8);   // 마을 그림 위 — 오른쪽 위에(건물 안 목록은 아래에서 가운데로)
-        int cell = T * _zoom;
+        int cell = Cell;
         if (TouchUi) fs = _stage == MenuStage.Mobile ? fs * 2 : fs * 4 / 3;   // 폰은 메뉴 글을 더 크게(모바일 메뉴는 두 배) — 넘치면 줄이지 않고 끌어 넘긴다(사용자 요청)
         // PC 건물 안 목록(사기 · 팔기 · 장비 …) — 글을 키우고(작아 읽기 어렵다, w-125), 줄이 많으면 줄이지 않고 휠 · 방향키로 넘긴다. 폭만 화면에 맞춘다
         bool pcShop = !TouchUi && InTownView && !_townTop;
@@ -3323,11 +3324,40 @@ internal sealed partial class GameWindow
         catch (Exception e) when (e is IOException or IndexOutOfRangeException or ArgumentOutOfRangeException) { return null; }
         var font = _font;
         var codes = _names.Line(line).Where(font.Has).ToArray();
-        if (codes.Length == 0) return _nameImages[(line, g, color)] = null;
-        int s = Font16.Size * g, w = s * codes.Length + g, h = s + g;
+        if (_nameImages.Count > 300) _nameImages.Clear();
+        return _nameImages[(line, g, color)] = codes.Length == 0 ? null : GlyphImage(font, codes, g, color);
+    }
+
+    /// <summary>이름 표 줄을 width 점 안으로 — 빈칸에서 줄을 나누고, 한 낱말이 넘치면 글자에서 나눈다.</summary>
+    private List<Text.Image> NameRows(int line, int g, uint color, int width)
+    {
+        if (NameImage(line, g, color) is not { } whole) return [];
+        if (whole.W <= width || _font is not { } font) return [whole];
+        int fit = Math.Max(1, (width - g) / (Font16.Size * g));
+        bool Blank(int code) { for (int i = 0; i < 256; i++) if (font.Pixel(code, i & 15, i >> 4)) return false; return true; }
+        var rows = new List<Text.Image>();
+        var left = _names!.Line(line).Where(font.Has).ToList();
+        while (true)
+        {
+            while (left.Count > 0 && Blank(left[0])) left.RemoveAt(0);
+            while (left.Count > 0 && Blank(left[^1])) left.RemoveAt(left.Count - 1);
+            if (left.Count == 0) return rows;
+            int n = Math.Min(fit, left.Count);
+            if (n < left.Count)
+                for (int k = n; k > 0; k--) if (Blank(left[k])) { n = k; break; }
+            var row = left.Take(n).ToList();
+            while (Blank(row[^1])) row.RemoveAt(row.Count - 1);
+            rows.Add(GlyphImage(font, row, g, color));
+            left.RemoveRange(0, n);
+        }
+    }
+
+    private static Text.Image GlyphImage(Font16 font, IReadOnlyList<int> codes, int g, uint color)
+    {
+        int s = Font16.Size * g, w = s * codes.Count + g, h = s + g;
         var px = new uint[w * h];
         for (int pass = 0; pass < 2; pass++)   // 그림자 먼저, 그 위에 글자
-            for (int i = 0; i < codes.Length; i++)
+            for (int i = 0; i < codes.Count; i++)
                 for (int y = 0; y < Font16.Size; y++)
                     for (int x = 0; x < Font16.Size; x++)
                     {
@@ -3337,8 +3367,7 @@ internal sealed partial class GameWindow
                         for (int yy = 0; yy < g; yy++)
                             for (int xx = 0; xx < g; xx++) px[(y * g + yy + off) * w + i * s + x * g + xx + off] = c;
                     }
-        if (_nameImages.Count > 300) _nameImages.Clear();
-        return _nameImages[(line, g, color)] = new Text.Image(px, w, h);
+        return new Text.Image(px, w, h);
     }
 
 
@@ -3469,6 +3498,23 @@ internal sealed partial class GameWindow
         }
     }
 
+    /// <summary>소수 배율(고를 때 확대 0.25배 단위)로 — 정수면 위의 것.</summary>
+    private void BlitScaled(uint[] px, int w, int h, int x, int y, double s, int cx0, int cy0, int cx1, int cy1)
+    {
+        if (s == (int)s) { BlitScaled(px, w, h, x, y, (int)s, cx0, cy0, cx1, cy1); return; }
+        int y0 = Math.Max(Math.Max(0, cy0), y), y1 = Math.Min(Math.Min(_fbH, cy1), y + (int)Math.Ceiling(h * s));
+        int x0 = Math.Max(Math.Max(0, cx0), x), x1 = Math.Min(Math.Min(_fbW, cx1), x + (int)Math.Ceiling(w * s));
+        for (int yy = y0; yy < y1; yy++)
+        {
+            int srow = (int)((yy - y) / s) * w;
+            for (int xx = x0; xx < x1; xx++)
+            {
+                uint c = px[srow + (int)((xx - x) / s)];
+                if (c != 0) _fb[yy * _fbW + xx] = c | 0xFF000000;
+            }
+        }
+    }
+
     /// <summary>src 를 dst 위에 알파로 겹친다(둘 다 알파가 곱해지지 않은 BGRA).</summary>
     private static void Over(ref uint dst, uint src)
     {
@@ -3477,7 +3523,7 @@ internal sealed partial class GameWindow
         uint d = dst, da = d >> 24;
         uint oa = sa + da * (255 - sa) / 255;
         if (oa == 0) { dst = 0; return; }
-        uint Mix(int shift) => (((src >> shift & 255) * sa + (d >> shift & 255) * da * (255 - sa) / 255) / oa) & 255;
+        uint Mix(int shift) => Math.Min(255, ((src >> shift & 255) * sa + (d >> shift & 255) * da * (255 - sa) / 255) / oa);   // oa 를 버림해 256 이 될 수 있다(흰빛을 겹치면 검게 뒤집혔다)
         dst = oa << 24 | Mix(16) << 16 | Mix(8) << 8 | Mix(0);
     }
 }

@@ -243,6 +243,13 @@ internal sealed partial class GameWindow
                         StartTalk(_scene.Index, [cv], Go);
                         return;
                     }
+                    // 전송(sub_33F78) — 원작처럼 갈 칸에서 나타나는 연출(전송술과 같은 sub_22253)
+                    if (ScriptExpr.Warp(raw, Eval) is (int wu, int wx, int wy))
+                    {
+                        if (BySlot(wu) is not { } warped || !_scene.Inside(wx, wy)) break;
+                        PlayTeleport(warped, (wx, wy), both: false, Go);
+                        return;
+                    }
                     RawOp(raw);
                     break;
                 }

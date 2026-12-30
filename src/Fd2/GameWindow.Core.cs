@@ -60,7 +60,15 @@ internal sealed partial class GameWindow
     private const int BaseW = 480, BaseH = 312;
 
     private int _clientW = 1920, _clientH = 1080;
-    private int _zoom = 2, _offX, _offY;
+    /// <summary>지도 배율 — 「고를 때 확대」 때문에 0.25배 단위 소수일 수 있다. 칸이 24점이라 칸 크기(<see cref="Cell"/>)는 늘 정수다.</summary>
+    private double _zoom = 2;
+    private int _offX, _offY;
+
+    /// <summary>한 칸의 화면 크기.</summary>
+    private int Cell => (int)(T * _zoom);
+
+    /// <summary>원본 점 길이 → 화면 점. 늘 같은 쪽으로 반올림해(내림 + 0.5) 카메라가 어디 있어도 칸 사이가 벌어지거나 겹치지 않는다.</summary>
+    private int Z(double v) => (int)Math.Floor(v * _zoom + 0.5);
 
     /// <summary>
     /// 화면 밖 시험(창세기전3 의 DUELDX_OFFSCREEN 과 같은 것) — FD2_OFFSCREEN=1 이면 창을 화면 밖에 포커스 없이 띄우고,
@@ -212,7 +220,7 @@ internal sealed partial class GameWindow
         if (InBattle && HudToggleClick(x, y)) return;
         if (SkipEnemyWalk()) return;
         MouseToCursor();
-        OnClick((int)Math.Floor((_mouseX - _offX) / (double)_zoom), (int)Math.Floor((_mouseY - _offY) / (double)_zoom));
+        OnClick((int)Math.Floor((_mouseX - _offX) / _zoom), (int)Math.Floor((_mouseY - _offY) / _zoom));
     }
 
     // ── 지도 끌기(창세기전3 처럼) — 우리 차례 전투에서 누른 채 끌면 지도가 따라 움직이고, 안 끌고 떼면 그 자리를 누른 것 ──
@@ -276,8 +284,8 @@ internal sealed partial class GameWindow
         if (!_dragging && Math.Abs(x - p.X) + Math.Abs(y - p.Y) < DragSlop) return false;
         _dragging = true;
         int mapW = _scene.Width * T, mapH = _scene.Height * T;
-        if (mapW > _boardW) _camX = Math.Clamp(_pressCam.X - (x - p.X) / Math.Max(1, _zoom), -CamOver, mapW - _boardW + CamOver);
-        if (mapH > _boardH) _camY = Math.Clamp(_pressCam.Y - (y - p.Y) / Math.Max(1, _zoom), -CamOver, mapH - _boardH + CamOver);
+        if (mapW > _boardW) _camX = Math.Clamp(_pressCam.X - (int)((x - p.X) / Math.Max(1, _zoom)), -CamOver, mapW - _boardW + CamOver);
+        if (mapH > _boardH) _camY = Math.Clamp(_pressCam.Y - (int)((y - p.Y) / Math.Max(1, _zoom)), -CamOver, mapH - _boardH + CamOver);
         return true;
     }
 
@@ -323,7 +331,7 @@ internal sealed partial class GameWindow
     }
 
     /// <summary>글 · 창(HUD) 크기를 정하는 배율 — 지도 배율과 따로. 폰은 두 손가락으로 지도만 키우고 글은 그대로 둔다.</summary>
-    private int HudZoom => TouchUi ? Math.Max(3, Math.Min(_clientW, _clientH) / 180) : _zoom;   // 폰은 메뉴 · 글을 크게 — 화면 짧은 쪽을 따라(1080 폭 폰이면 가로 · 세로 모두 6배, 사용자 요청)
+    private int HudZoom => TouchUi ? Math.Max(3, Math.Min(_clientW, _clientH) / 180) : (int)_zoom;   // 폰은 메뉴 · 글을 크게 — 화면 짧은 쪽을 따라(1080 폭 폰이면 가로 · 세로 모두 6배, 사용자 요청)
 
     private const int MinTouchZoom = 1, MaxTouchZoom = 4, MaxFocusZoom = 5;
 
@@ -334,13 +342,16 @@ internal sealed partial class GameWindow
     private bool _focusZoom;
 
     /// <summary>고를 때 확대가 당긴 단계 — 고를 때마다 설정한 값에서 시작하고, 고르는 동안 두 손가락으로 바꾼다(저장된 배율은 그대로).</summary>
-    private int _focusStep = 1;
+    private double _focusStep = 1;
 
     /// <summary>고를 때 확대로 더 당길 수 있는 가장 큰 배수 — 지금 지도 배율에서 5배까지.</summary>
     private int MaxPickStep => Math.Min(3, MaxFocusZoom - Math.Clamp(_settings.TouchZoom, MinTouchZoom, MaxTouchZoom));
 
-    /// <summary>설정한 배수 — 지도를 이미 키워 두었으면 5배를 넘지 않게 줄인다.</summary>
-    private int PickStep => Math.Clamp(_settings.TouchPickStep, 1, MaxPickStep);
+    /// <summary>「고를 때 확대」 한 단계(사용자 요청 w-224).</summary>
+    private const double PickUnit = 0.25;
+
+    /// <summary>설정한 배수(0.25배 단위) — 지도를 이미 키워 두었으면 5배를 넘지 않게 줄인다.</summary>
+    private double PickStep => Math.Clamp(Math.Round(_settings.TouchPickStep / PickUnit) * PickUnit, PickUnit, MaxPickStep);
 
     private Unit? _focusWho;
     private (int X, int Y) _focusAt;
@@ -383,12 +394,12 @@ internal sealed partial class GameWindow
     /// </summary>
     internal void PinchZoom(int step)
     {
-        int z = Math.Clamp(_zoom + step, MinTouchZoom, _focusZoom ? MaxFocusZoom : MaxTouchZoom);
+        double z = Math.Clamp(_zoom + step, MinTouchZoom, _focusZoom ? MaxFocusZoom : MaxTouchZoom);
         if (!TouchUi || z == _zoom) return;
         PointerAbort();
         int cx = _camX + _boardW / 2, cy = _camY + _boardH / 2;
         if (_focusZoom) _focusStep += z - _zoom;   // 고르는 동안만 — 끝나면 저장된 배율로 돌아간다
-        else { _settings.TouchZoom = z; _settings.Save(); }
+        else { _settings.TouchZoom = (int)z; _settings.Save(); }
         Layout();
         if (_scene == null) return;
         int mw = _scene.Width * T, mh = _scene.Height * T;
@@ -404,9 +415,9 @@ internal sealed partial class GameWindow
         // 폰은 화면이 낮아 1배면 지도가 작다 — 기본 2배로 키워 사람 둘레를 보이고 카메라가 따라간다. 두 손가락으로 1~4배(PinchZoom)
         if (TouchUi) _zoom = Math.Clamp(_settings.TouchZoom, MinTouchZoom, MaxTouchZoom);
         if (TouchUi && _focusZoom) _zoom = Math.Clamp(_zoom + _focusStep, MinTouchZoom, MaxFocusZoom);   // 고를 때 확대
-        int bw = Math.Max(1, _clientW / _zoom), bh = Math.Max(1, _clientH / _zoom);
-        _offX = (_clientW - bw * _zoom) / 2;
-        _offY = (_clientH - bh * _zoom) / 2;
+        int bw = Math.Max(1, (int)(_clientW / _zoom)), bh = Math.Max(1, (int)(_clientH / _zoom));
+        _offX = (_clientW - (int)(bw * _zoom)) / 2;
+        _offY = (_clientH - (int)(bh * _zoom)) / 2;
         _boardW = bw;
         _boardH = bh;
         if (_fbW != _clientW || _fbH != _clientH)
@@ -687,7 +698,7 @@ internal sealed partial class GameWindow
         double cx = _lookAt is { } at ? at.X * T + T / 2 : _selected != null ? _selected.DrawX * T + T / 2 : mapW / 2;
         double cy = _lookAt is { } at2 ? at2.Y * T + T / 2 : _selected != null ? _selected.DrawY * T + T / 2 : mapH / 2;
         // 화면 점 단위로 — 원본 점은 _camX, 남는 화면 점은 _subX(지도를 CPU 로 그릴 때만)
-        int z = _cpuMap ? Math.Max(1, _zoom) : 1;
+        int z = _cpuMap ? Math.Max(1, (int)_zoom) : 1;
         (int Cam, int Sub) want(double c, int map, int view)
         {
             if (map <= view) return ((map - view) / 2, 0);
@@ -747,6 +758,7 @@ internal sealed partial class GameWindow
             if (_cpuMap || PhaseFxOn) DrawMapCpu();   // 차례 넘김 모자이크는 지도까지 CPU 로
             DrawPatches();
             DrawRanges();
+            DrawTeleUnder();
             DrawUnits(outline: true);
             DrawCovers();
             DrawTileFx();
@@ -764,19 +776,19 @@ internal sealed partial class GameWindow
     /// <summary>지도 위 사람들 — outline 이면 고른 사람에 테두리.</summary>
     private void DrawUnits(bool outline)
     {
-        int cell = T * _zoom;
+        int cell = Cell;
         // 아래쪽 사람이 위쪽 사람을 가리도록 y 순서로. 쓰러진 사람은 안 그린다.
-        foreach (var u in _scene.Units.Where(u => u.Alive || DeathShown(u)).OrderBy(u => u.DrawY))
+        foreach (var u in _scene.Units.Where(u => (u.Alive || DeathShown(u)) && !TeleHidden(u)).OrderBy(u => u.DrawY))
         {
-            int sx = _offX + (int)Math.Round((u.DrawX * T - _camX) * _zoom);
-            int sy = _offY + (int)Math.Round((u.DrawY * T - _camY) * _zoom);
+            int sx = _offX + Z(u.DrawX * T - _camX);
+            int sy = _offY + Z(u.DrawY * T - _camY);
             if (sx >= _fbW || sy >= _fbH || sx + cell <= 0 || sy + cell <= 0) continue;
             bool walking = u.Moving || u.Path.Count > 0;
             int f = walking ? WalkCycle[(int)(_time * WalkFps) % WalkCycle.Length]
                             : WalkCycle[(int)(_time * IdleFps) % WalkCycle.Length];
             // 마비(원작 sub_127E0, +38): 걸음을 멈춘 첫 그림으로, BIOS 틱(1/18.2초)마다 한 점씩 좌우로 떤다
             bool frozen = InBattle && u.Paralyzed && !u.Lying;
-            if (frozen) { f = 0; if (((int)(_time * 18.2) & 1) != 0) sx += Math.Max(1, _zoom); }
+            if (frozen) { f = 0; if (((int)(_time * 18.2) & 1) != 0) sx += Math.Max(1, (int)_zoom); }
             int frame = (int)u.Facing * 3 + f;
             if (u.Lying) frame = (int)Dir.Left * 3 + 1;   // 누운 사람 — 왼옆 모습을 눕힌다
             var hi = HiIcon(u.Icon, frame);
@@ -784,7 +796,7 @@ internal sealed partial class GameWindow
             if (u.Lying) Blit(Rotate(hi ?? _icons.Frame(u.Icon, frame), hi != null ? T * 4 : T), hi != null ? T * 4 : T, sx, sy, cell, dim);
             else if (hi != null) Blit(hi, T * 4, sx, sy, cell, dim);
             else Blit(_icons.Frame(u.Icon, frame), T, sx, sy, cell, dim);
-            if (outline && !InBattle && u == _selected) Frame(sx, sy, cell, cell, 2 * Math.Max(1, _zoom / 2), CursorColor);   // 전투에서는 고른 사람 테두리를 그리지 않는다 — 이동 범위만(사용자 요청)
+            if (outline && !InBattle && u == _selected) Frame(sx, sy, cell, cell, 2 * Math.Max(1, (int)_zoom / 2), CursorColor);   // 전투에서는 고른 사람 테두리를 그리지 않는다 — 이동 범위만(사용자 요청)
         }
     }
 
@@ -843,15 +855,15 @@ internal sealed partial class GameWindow
         int step = (int)(_time * 18.2) % 16;
         _wave ??= _tables?.WaveTable() ?? new int[16];
         int ox = b.Parallax ? _camX / T * 3 : 0, oy = b.Parallax ? _camY / T * 2 : 0;
-        int y1 = Math.Min(_fbH, _offY + _boardH * _zoom), x1 = Math.Min(_fbW, _offX + _boardW * _zoom);
+        int bw = Z(_boardW), bh = Z(_boardH), y1 = Math.Min(_fbH, _offY + bh), x1 = Math.Min(_fbW, _offX + bw);
         for (int yy = Math.Max(0, _offY); yy < y1; yy++)
         {
-            int sy = (yy - _offY) * 192 / Math.Max(1, _boardH * _zoom);
+            int sy = (yy - _offY) * 192 / Math.Max(1, bh);
             int dx = b.Wave ? _wave[(step + sy) % 16] : 0;
             int row = Math.Clamp(sy + oy, 0, b.H - 1) * b.W, drow = yy * _fbW;   // 판이 지도보다 크면(배율 100%) 카메라가 음수 — 밑그림 밖을 읽어 튕겼다(w-109)
             for (int xx = Math.Max(0, _offX); xx < x1; xx++)
             {
-                int sx = (xx - _offX) * 312 / Math.Max(1, _boardW * _zoom) + dx + ox;
+                int sx = (xx - _offX) * 312 / Math.Max(1, bw) + dx + ox;
                 _fb[drow + xx] = b.Px[row + Math.Clamp(sx, 0, b.W - 1)] | 0xFF000000;
             }
         }
@@ -864,10 +876,10 @@ internal sealed partial class GameWindow
     /// </summary>
     private uint[]? _mapAll;
     private int _mapAllW, _mapAllH;
-    private (Scene?, int, int) _mapAllKey;
+    private (Scene?, double, int) _mapAllKey;
     private uint[]? _mapPrev;
     private int _mapPrevW, _mapPrevH;
-    private (Scene?, int, int) _mapPrevKey;
+    private (Scene?, double, int) _mapPrevKey;
     private const long MapAllMaxPixels = 16_000_000;
 
     private void DrawMapCpu()
@@ -884,31 +896,31 @@ internal sealed partial class GameWindow
                     (_mapPrev, _mapPrevW, _mapPrevH, _mapPrevKey, _mapAll, _mapAllW, _mapAllH, _mapAllKey);
                 if (_mapAll == null || !key.Equals(_mapAllKey)) BuildMapAll(key);
             }
-            int left = _offX - _camX * _zoom, top = _offY - _camY * _zoom;
+            int left = _offX + Z(-_camX), top = _offY + Z(-_camY);
             // 판 경계는 한 점 아래 자리를 빼기 전 것 — 카메라가 반 점 밀려도 오른쪽 · 아래 끝이 비지 않게
-            int bx0 = Math.Max(_offX + _subX, left), bx1 = Math.Min(Math.Min(_fbW, _offX + _subX + _boardW * _zoom), left + _mapAllW);
-            int by0 = Math.Max(_offY + _subY, top), by1 = Math.Min(Math.Min(_fbH, _offY + _subY + _boardH * _zoom), top + _mapAllH);
+            int bx0 = Math.Max(_offX + _subX, left), bx1 = Math.Min(Math.Min(_fbW, _offX + _subX + Z(_boardW)), left + _mapAllW);
+            int by0 = Math.Max(_offY + _subY, top), by1 = Math.Min(Math.Min(_fbH, _offY + _subY + Z(_boardH)), top + _mapAllH);
             if (bx1 > bx0)
                 for (int y = Math.Max(0, by0); y < by1; y++)
                     Array.Copy(_mapAll!, (y - top) * _mapAllW + (bx0 - left), _fb, y * _fbW + bx0, bx1 - bx0);
             return;
         }
         if (back != null) DrawBackdrop(back);
-        int cell = T * _zoom;
+        int cell = Cell;
         int x0 = Math.Max(0, (int)Math.Floor(_camX / (double)T)), y0 = Math.Max(0, (int)Math.Floor(_camY / (double)T));
         int x1 = Math.Min(_scene.Width, (_camX + _boardW) / T + 1), y1 = Math.Min(_scene.Height, (_camY + _boardH) / T + 1);
         for (int ty = y0; ty < y1; ty++)
             for (int tx = x0; tx < x1; tx++)
             {
                 var tile = _scene.TileAt(tx, ty);
-                int sx = _offX + (tx * T - _camX) * _zoom, sy = _offY + (ty * T - _camY) * _zoom;
+                int sx = _offX + Z(tx * T - _camX), sy = _offY + Z(ty * T - _camY);
                 int yy0 = Math.Max(0, sy), yy1 = Math.Min(_fbH, sy + cell), xx0 = Math.Max(0, sx), xx1 = Math.Min(_fbW, sx + cell);
                 for (int yy = yy0; yy < yy1; yy++)
                 {
-                    int srow = (yy - sy) / _zoom * T, drow = yy * _fbW;
+                    int srow = (int)((yy - sy) / _zoom) * T, drow = yy * _fbW;
                     for (int xx = xx0; xx < xx1; xx++)
                     {
-                        uint c = tile[srow + (xx - sx) / _zoom];
+                        uint c = tile[srow + (int)((xx - sx) / _zoom)];
                         if (c != 0 || back == null) _fb[drow + xx] = c | 0xFF000000;   // 밑그림이 있으면 빈 점은 비워 둔다
                     }
                 }
@@ -916,9 +928,11 @@ internal sealed partial class GameWindow
     }
 
     /// <summary>지도 전체를 지금 배율로 한 장에 찍는다(타일 점을 배율만큼 늘려).</summary>
-    private void BuildMapAll((Scene?, int, int) key)
+    private void BuildMapAll((Scene?, double, int) key)
     {
-        int z = _zoom, cell = T * z;
+        int cell = Cell;
+        // 칸 안의 화면 점 → 타일 점(소수 배율이면 점마다 굵기가 조금씩 다르다)
+        var from = Enumerable.Range(0, cell).Select(k => (int)(k / _zoom)).ToArray();
         _mapAllW = _scene.Width * cell;
         _mapAllH = _scene.Height * cell;
         if (_mapAll == null || _mapAll.Length != _mapAllW * _mapAllH) _mapAll = new uint[_mapAllW * _mapAllH];
@@ -926,15 +940,11 @@ internal sealed partial class GameWindow
             for (int tx = 0; tx < _scene.Width; tx++)
             {
                 var tile = _scene.TileAt(tx, ty);
-                for (int py = 0; py < T; py++)
+                for (int y = 0; y < cell; y++)
                 {
-                    int row = (ty * cell + py * z) * _mapAllW + tx * cell;
-                    for (int px = 0; px < T; px++)
-                    {
-                        uint c = tile[py * T + px] | 0xFF000000;
-                        for (int k = 0; k < z; k++) _mapAll[row + px * z + k] = c;
-                    }
-                    for (int k = 1; k < z; k++) Array.Copy(_mapAll, row, _mapAll, row + k * _mapAllW, cell);
+                    int row = (ty * cell + y) * _mapAllW + tx * cell;
+                    if (y > 0 && from[y] == from[y - 1]) { Array.Copy(_mapAll, row - _mapAllW, _mapAll, row, cell); continue; }
+                    for (int x = 0; x < cell; x++) _mapAll[row + x] = tile[from[y] * T + from[x]] | 0xFF000000;
                 }
             }
         _mapAllKey = key;

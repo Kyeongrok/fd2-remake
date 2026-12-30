@@ -87,7 +87,7 @@ internal sealed partial class GameWindow
     /// <summary>고해상도 그림 한 조각(4배 좌표 x, y, w x h)을 지금 배율의 지도 전체 그림에 — 가까운 점으로 줄이거나 늘려.</summary>
     private void PasteHi(uint[] px, int x, int y, int w, int h)
     {
-        int z = _zoom, s = HiRes.Scale;
+        int z = (int)(_zoom * 4), s = HiRes.Scale * 4;   // 배율이 0.25배 단위라 네 배 한 정수로 셈한다
         int dx0 = (x * z + s - 1) / s, dx1 = Math.Min(_mapAllW, ((x + w) * z + s - 1) / s);
         int dy0 = (y * z + s - 1) / s, dy1 = Math.Min(_mapAllH, ((y + h) * z + s - 1) / s);
         for (int dy = dy0; dy < dy1; dy++)

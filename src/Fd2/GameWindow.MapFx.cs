@@ -85,9 +85,9 @@ internal sealed partial class GameWindow
 
     private bool CellOnScreen(int i, out int sx, out int sy)
     {
-        int cell = T * _zoom, x = i % _scene.Width, y = i / _scene.Width;
-        sx = _offX + (x * T - _camX) * _zoom;
-        sy = _offY + (y * T - _camY) * _zoom;
+        int cell = Cell, x = i % _scene.Width, y = i / _scene.Width;
+        sx = _offX + Z(x * T - _camX);
+        sy = _offY + Z(y * T - _camY);
         return sx < _fbW && sy < _fbH && sx + cell > 0 && sy + cell > 0;
     }
 
@@ -95,7 +95,7 @@ internal sealed partial class GameWindow
     private void DrawPatches()
     {
         PrepareMapFx();
-        int cell = T * _zoom;
+        int cell = Cell;
         if (!_mapHi)
             foreach (int i in _liveCells)
             {
@@ -112,7 +112,7 @@ internal sealed partial class GameWindow
     private void DrawCovers()
     {
         PrepareMapFx();
-        int cell = T * _zoom;
+        int cell = Cell;
         foreach (int i in _coverCells)
         {
             if (!CellOnScreen(i, out int sx, out int sy)) continue;
@@ -163,6 +163,7 @@ internal sealed partial class GameWindow
     private void FxTick(double dt)
     {
         if (DeathFxTick(dt)) return;
+        if (TeleTickFx(dt)) return;
         if (SheetFxTick(dt)) return;
         if (FlashTick(dt)) return;
         if (_fx == null) return;
@@ -179,13 +180,14 @@ internal sealed partial class GameWindow
     private void DrawTileFx()
     {
         DrawDeathFx();
+        DrawTeleOver();
         DrawSheetFx();
         DrawFlash();
         if (_fx == null) return;
         var (px, w, h) = _fx[_fxStart + _fxAt];
         foreach (var (x, y) in _fxCells)
         {
-            int sx = _offX + (x * T - _camX) * _zoom, sy = _offY + (y * T - 6 - _camY) * _zoom;
+            int sx = _offX + Z(x * T - _camX), sy = _offY + Z(y * T - 6 - _camY);
             BlitScaled(px, w, h, sx, sy, _zoom, 0, 0, _fbW, _fbH);
         }
     }
@@ -273,11 +275,11 @@ internal sealed partial class GameWindow
     {
         if (_hitFlash == null || (_hitFlashStep & 1) == 0) return;
         uint c = _pal[FlashColor] | 0xFF000000;
-        int cell = T * _zoom;
+        int cell = Cell;
         foreach (var u in _hitFlash)
         {
-            int sx = _offX + (int)Math.Round((u.DrawX * T - _camX) * _zoom);
-            int sy = _offY + (int)Math.Round((u.DrawY * T - _camY) * _zoom);
+            int sx = _offX + Z(u.DrawX * T - _camX);
+            int sy = _offY + Z(u.DrawY * T - _camY);
             int frame = (int)u.Facing * 3 + WalkCycle[(int)(_time * IdleFps) % WalkCycle.Length];
             var hi = HiIcon(u.Icon, frame);
             var px = hi ?? _icons.Frame(u.Icon, frame);
@@ -353,7 +355,7 @@ internal sealed partial class GameWindow
             var (px, w, h) = _deathBank[DeathFirst + f];
             foreach (var u in _death)
             {
-                int sx = _offX + ((u.X - 1) * T - _camX) * _zoom, sy = _offY + ((u.Y - 1) * T - 6 - _camY) * _zoom;
+                int sx = _offX + Z((u.X - 1) * T - _camX), sy = _offY + Z((u.Y - 1) * T - 6 - _camY);
                 BlitScaled(px, w, h, sx, sy, _zoom, 0, 0, _fbW, _fbH);
             }
         }

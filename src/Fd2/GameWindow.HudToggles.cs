@@ -608,11 +608,11 @@ internal sealed partial class GameWindow
             case SetPlay or SetSpeed or SetView or SetControl:
                 // 줄마다 묶음을 달아 두고 지금 쪽 것만 넣는다
                 void Row(int group, (string, Action, (int, int, int, int)) row) { if (group == page) _menu.Add(row); }
-                // 누를 때마다 끔 → +1배 → +2배 → +3배(지도가 이미 크면 5배까지만)
+                // 누를 때마다 끔 → +0.25배 → +0.5배 → … → +3배(지도가 이미 크면 5배까지만, w-224)
                 int mapZoom = Math.Clamp(_settings.TouchZoom, MinTouchZoom, MaxTouchZoom);
-                Row(SetView, ($"고를 때 확대  [{(_settings.TouchPickZoom ? $"+{PickStep}배 · {mapZoom} → {mapZoom + PickStep}배" : "끔")}]", () =>
+                Row(SetView, ($"고를 때 확대  [{(_settings.TouchPickZoom ? $"+{PickStep:0.##}배 · {mapZoom} → {mapZoom + PickStep:0.##}배" : "끔")}]", () =>
                 {
-                    int next = _settings.TouchPickZoom ? PickStep + 1 : 1;
+                    double next = _settings.TouchPickZoom ? PickStep + PickUnit : PickUnit;
                     _settings.TouchPickZoom = next <= MaxPickStep;
                     if (_settings.TouchPickZoom) _settings.TouchPickStep = next;
                     _settings.Save();
@@ -945,7 +945,7 @@ internal sealed partial class GameWindow
         // 폰에서 지도를 끝 너머로 더 밀 수 있는 몫(CamOver)은 빼고 잰다 — 밀거나 쓸어올리는 동안 띠가 나왔다 들어갔다 깜빡이지 않게(fb-99)
         int mapH = _scene.Height * T;
         int camY = mapH > _boardH ? Math.Min(_camY, mapH - _boardH) : _camY;
-        int mapBottom = _offY + (mapH - camY) * _zoom;
+        int mapBottom = _offY + Z(mapH - camY);
         int top = Math.Max(0, mapBottom) + 4, band = _clientH - top - 4;
         var ready = Controlled.Where(u => u.Hp > 0 && Ready(u)).OrderBy(u => u.Slot).ToList();
         _readyCount = ready.Count;
@@ -958,7 +958,7 @@ internal sealed partial class GameWindow
         int nameH = NameImage(Battle.NameLine(ready[0]), g, 0xFFFFFFFF)?.H ?? Text.Render("가", small, 0xFFFFFFFF).H;
         int cardsTop = top + title.H + 2;
         // 그림 한 변 — 카드 폭과 띠 높이 둘 다에 들게, 지도 칸 셋을 넘지 않게
-        int icon = Math.Min(Math.Min(cw - 2 * pad, _clientH - 4 - cardsTop - (pad * 2 + 2 + nameH + 2 + bar)), T * 3 * Math.Max(1, _zoom) / 2);
+        int icon = Math.Min(Math.Min(cw - 2 * pad, _clientH - 4 - cardsTop - (pad * 2 + 2 + nameH + 2 + bar)), T * 3 * Math.Max(1, (int)_zoom) / 2);
         if (icon < T)   // 띠가 너무 낮다 — 쓸어올렸으면 화면 아래에 덮어서
         {
             if (!_readyPeek) return;

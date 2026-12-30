@@ -53,7 +53,7 @@ internal sealed partial class GameWindow
         int frame = Math.Clamp((int)((PopLen - _bannerLeft) / PopFrame), 0, 21);
         foreach (var (u, glyphs) in _pops)
         {
-            int cx = _offX + (int)Math.Round((u.DrawX * T - _camX) * _zoom), cy = _offY + (int)Math.Round((u.DrawY * T - _camY) * _zoom);
+            int cx = _offX + Z(u.DrawX * T - _camX), cy = _offY + Z(u.DrawY * T - _camY);
             for (int n = 0; n < 4; n++)
             {
                 if (glyphs[n] == 0) continue;
@@ -61,7 +61,7 @@ internal sealed partial class GameWindow
                 if (w == 0) continue;
                 int dx = 5 * n + (glyphs == null || glyphs[0] != PopMiss[0] || n != 1 ? 2 : 3);
                 int dy = PopBounce[n % 4 + frame] - 3;
-                BlitScaled(px, w, h, cx + dx * _zoom, cy + dy * _zoom, Math.Max(1, _zoom), 0, 0, _fbW, _fbH);
+                BlitScaled(px, w, h, cx + Z(dx), cy + Z(dy), Math.Max(1, _zoom), 0, 0, _fbW, _fbH);
             }
         }
     }

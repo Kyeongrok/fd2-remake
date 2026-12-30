@@ -175,7 +175,7 @@ internal sealed partial class GameWindow
     }
 
     /// <summary>왼쪽 위 구석의 지금 버전 이름 — 어느 화면에서나 작게(Text.Render 가 그림을 기억한다).</summary>
-    private Text.Image VersionLabel => Text.Render(VersionName, Math.Max(11, 5 * _zoom), 0xA0C8D0E0, bold: false);
+    private Text.Image VersionLabel => Text.Render(VersionName, Math.Max(11, 5 * (int)_zoom), 0xA0C8D0E0, bold: false);
 
     private void DrawVersionLabel()
     {

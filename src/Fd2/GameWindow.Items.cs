@@ -591,12 +591,16 @@ internal sealed partial class GameWindow
         _teleportWho = null;
         if (!_teleportByItem) _battle.PayMp(caster, 23);
         _teleportByItem = false;
-        PlaySpellFx(23, [(who.X, who.Y)], () =>
+        // 편집기에서 바깥 이펙트를 짝지었으면 그것을, 아니면 원작 연출(sub_22253 — 떠나는 칸 · 갈 칸, w-221)
+        if (SpellFxMap.For(_dir, 23) != null)
+            PlaySpellFx(23, [(who.X, who.Y)], () => { (who.X, who.Y, who.FromX, who.FromY) = (to.X, to.Y, to.X, to.Y); Done(); });
+        else PlayTeleport(who, to, both: true, Done);
+
+        void Done()
         {
-            (who.X, who.Y, who.FromX, who.FromY) = (to.X, to.Y, to.X, to.Y);
             var notes = new List<Notice> { new(" 전송", Battle.NameLine(who)) };
             notes.AddRange(_battle.GainExp(caster, _battle.SpellExp(caster, 23, [new SpellResult(who, true, 0, false)])));
             ShowNotices(notes, after);
-        });
+        }
     }
 }
