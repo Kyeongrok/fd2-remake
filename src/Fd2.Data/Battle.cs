@@ -209,6 +209,17 @@ public sealed partial class Battle
         return row >= 0 && row < Tables.Classes.Count ? Tables.Classes[row].MoveCost : Scene.DefaultMoveCost;
     }
 
+    /// <summary>
+    /// 전송으로 갈 수 있는 칸인가(sub_115B6 갈래 6) — 아무도 없고, 옮겨지는 사람의 이동비 줄에서 그 땅이 20(못 감)이 아니면 된다.
+    /// 나는 유닛은 비행 줄(19)이라 물 · 막힌 땅에도 내린다. 꼴 28(다커스)은 걸을 때(16)와 달리 1 줄을 본다(w-226).
+    /// </summary>
+    public bool CanWarpTo(Unit who, int x, int y)
+    {
+        var costs = who.FormId == 28 && Tables is { Classes.Count: > 1 } t ? t.Classes[1].MoveCost : MoveCosts(who);
+        int cost = Scene.MoveCost(x, y, costs);
+        return cost >= 0 && cost != 20 && Scene.UnitAt(x, y) == null;
+    }
+
     /// <summary>이동 범위 — 직업 이동비 · 상대 편 곁 멈춤(ZOC) · 같은 편 지나가기(분석-전투 3절).</summary>
     public Dictionary<(int X, int Y), (int X, int Y)> Reach(Unit u) => Scene.Reach(u, MoveCosts(u), zoc: true);
 

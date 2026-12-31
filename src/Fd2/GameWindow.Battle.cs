@@ -577,6 +577,12 @@ internal sealed partial class GameWindow
                 var a = _actor;
                 int spell = _pendingSpell;
                 if (_pendingGive >= 0) { GiveItem(a, _pendingGive, (tx, ty)); return; }
+                if (_pendingItem >= 0 && _tables != null && _pendingItem < a.Bag.Count
+                    && new BattleAi(_battle).ItemTargets(a, _tables.Items[a.Bag[_pendingItem].Item], (tx, ty)).Count == 0)
+                {
+                    Toast("닿는 대상이 없습니다");   // 원작처럼 대상이 없는 칸은 안 걸린다 — 차례 · 물건은 그대로
+                    return;
+                }
                 if (_pendingItem >= 0 && _tables != null && _pendingItem < a.Bag.Count && _tables.Items[a.Bag[_pendingItem].Item].Use == 23)
                 {
                     // 전송법장 — 고른 우리 편을 갈 칸으로(전송술과 같은 2단계, MP 없이)

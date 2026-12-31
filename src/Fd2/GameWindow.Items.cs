@@ -90,7 +90,7 @@ internal sealed partial class GameWindow
         var it = _tables.Items[id];
         return mode switch
         {
-            ItemMode.Use => UsableItem(it) && ItemCenters(u, it).Count > 0,
+            ItemMode.Use => UsableItem(it),   // 원작(sub_1B932)은 효과 번호만 본다 — 닿는 대상이 없어도 골라 범위를 본다(w-225)
             ItemMode.Equip => it.Kind < 32 && (equipped || CanEquip(u, it)),   // 입은 것은 눌러서 벗는다(공통 가방과 상관없이, 사용자 요청)
             _ => !equipped || _settings.SharedBag,   // 공통 가방이면 입은 것도 건네고 버린다(벗기고)
         };
@@ -141,12 +141,12 @@ internal sealed partial class GameWindow
     private List<(Unit Owner, int Slot)> _sharedRows = new();
 
     /// <summary>
-    /// 공통 가방 줄을 지금 쓸 수 있나 — 범위 안에 대상이 있어야. 장비는 입을 사람 가방에 자리가 있어야 하지만,
+    /// 공통 가방 줄을 지금 고를 수 있나 — 닿는 대상이 없어도 골라 범위를 본다(w-225). 장비는 입을 사람 가방에 자리가 있어야 하지만,
     /// 소모품은 쓰면 없어지므로 가방이 가득(8)이어도 쓴다(예전에는 가득 차면 남의 소모품이 모두 어두웠다, 제보 w-112).
     /// </summary>
     private bool SharedRowEnabled(Unit u, (Unit Owner, int Slot) row) =>
         _tables != null && (u.Bag.Count < 8 || _itemMode == ItemMode.Use) && row.Slot < row.Owner.Bag.Count
-        && (_itemMode == ItemMode.Equip || ItemCenters(u, _tables.Items[row.Owner.Bag[row.Slot].Item]).Count > 0);
+        && (_itemMode == ItemMode.Equip || UsableItem(_tables.Items[row.Owner.Bag[row.Slot].Item]));
 
     private void OpenItemPick(Unit u, ItemMode mode)
     {
@@ -390,7 +390,7 @@ internal sealed partial class GameWindow
             }
             var nm = NameImage(181 + id, g, on ? 0xFFB8C8FF : 0xFF6878A0) ?? T(GameNames.Item(id), on ? 0xFFB8C8FF : 0xFF6878A0);
             DrawText(nm, ix, ry + (lineH - 4 - nm.H) / 2);
-            string eff = id < 128 && it.Atk > 0 ? $"+AP {it.Atk:000}" : id >= 128 && it.Def > 0 ? $"+DP {it.Def:000}"
+            string eff = _itemMode == ItemMode.Use && SpellUse(it) is { } does ? does : id < 128 && it.Atk > 0 ? $"+AP {it.Atk:000}" : id >= 128 && it.Def > 0 ? $"+DP {it.Def:000}"
                        : it.Use is 5 or 13 ? $"+HP {it.UseValue:000}" : it.Use == 11 ? $"+MP {it.UseValue:000}" : "";
             if (eff.Length > 0) { var e = T(eff, on ? 0xFFC8F0B0 : 0xFF607060); DrawText(e, Math.Max(x0 + W * 2 / 5, ix + nm.W + 8), ry + (lineH - 4 - e.H) / 2); }   // 이름이 길면(세로 화면) 그 뒤에
             _menu[i] = (_menu[i].Label, _menu[i].Do, rect);
@@ -422,7 +422,7 @@ internal sealed partial class GameWindow
             }
             var nm = NameImage(181 + id, g, on ? 0xFFB8C8FF : 0xFF6878A0) ?? T(GameNames.Item(id), on ? 0xFFB8C8FF : 0xFF6878A0);
             DrawText(nm, ix, ry + (lineH - 4 - nm.H) / 2);
-            string eff = id < 128 && it.Kind < 32 && it.Atk > 0 ? $"+AP {it.Atk:000}" : id >= 128 && it.Kind < 32 && it.Def > 0 ? $"+DP {it.Def:000}"
+            string eff = _itemMode == ItemMode.Use && SpellUse(it) is { } does ? does : id < 128 && it.Kind < 32 && it.Atk > 0 ? $"+AP {it.Atk:000}" : id >= 128 && it.Kind < 32 && it.Def > 0 ? $"+DP {it.Def:000}"
                        : it.Use is 5 or 13 ? $"+HP {it.UseValue:000}" : it.Use == 11 ? $"+MP {it.UseValue:000}" : "";
             if (eff.Length > 0) { var e = T(eff, on ? 0xFFC8F0B0 : 0xFF607060); DrawText(e, Math.Max(x0 + W * 2 / 5, ix + nm.W + 8), ry + (lineH - 4 - e.H) / 2); }   // 이름이 길면(세로 화면) 그 뒤에
             var who = owner == _poolUnit ? T($"× {Pool.Count(x => x == id)}", 0xFF9098B8)   // 공통 가방은 개수
@@ -507,11 +507,27 @@ internal sealed partial class GameWindow
         return ai.ItemCenters(u, it).Where(c => ai.ItemTargets(u, it, c).Count > 0).ToList();
     }
 
+    /// <summary>「사용」 목록에 공격력 대신 보일 사용 효과 — 무기도 쓸 수 있다는 것이 보이게(w-225). 회복 · MP 는 원래 글(+HP · +MP), 못 쓰는 것은 null.</summary>
+    private static string? SpellUse(ItemInfo it) => it.Use switch
+    {
+        5 or 13 => $"+HP {it.UseValue:000}",
+        8 => $"역량 +{it.UseValue}",
+        9 => $"내력 +{it.UseValue}",
+        10 => $"속도 +{it.UseValue}",
+        14 => SpellNames.Of(27),
+        20 or 21 or 24 => SpellNames.Of(it.UseValue),
+        22 => SpellNames.Of(22),
+        23 => SpellNames.Of(23),
+        _ => null,
+    };
+
     private void BeginItemTarget(Unit u, int slot, MenuStage from)
     {
         if (_tables == null) return;
         _menuGlyphs.Clear(); _menuIcons.Clear();
-        var cells = ItemCenters(u, _tables.Items[u.Bag[slot].Item]);
+        var it = _tables.Items[u.Bag[slot].Item];
+        var cells = ItemCenters(u, it);
+        if (cells.Count == 0) cells = new BattleAi(_battle).ItemCenters(u, it);   // 닿는 대상이 없다 — 쓰는 거리만 보여 준다
         BeginTarget(u, cells, -1, from);
         _pendingItem = slot;
     }
@@ -581,7 +597,7 @@ internal sealed partial class GameWindow
         var cells = new List<(int X, int Y)>();
         for (int y = 0; y < _scene.Height; y++)
             for (int x = 0; x < _scene.Width; x++)
-                if (_scene.Free(x, y)) cells.Add((x, y));
+                if (_battle.CanWarpTo(who, x, y)) cells.Add((x, y));
         BeginTarget(caster, cells, 23, _targetFrom);
         _teleportWho = who;
     }
