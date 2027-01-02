@@ -1430,10 +1430,10 @@ internal sealed partial class GameWindow
         _menu.Clear();
         _reach = null;
         _attackTiles.Clear();
+        _bs = BattleState.Menu;   // 메뉴를 채우기 전에 — 걸음을 마친 직후(None)면 InBattle 이 아니라서 공통 가방이 빈 것으로 보였다(버그 리포트 #45)
         AddActionItems(u, MenuStage.AfterMove);
         _stage = MenuStage.AfterMove;
         _menuIndex = 0;
-        _bs = BattleState.Menu;
     }
 
     /// <summary>명령을 정해 차례를 끝낸 우리 편 — 행동이 다 끝나면 그 자리의 땅 칸 사건을 본다.</summary>

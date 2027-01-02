@@ -123,7 +123,9 @@ public static class TablesJson
         if (Read<HeroInfo>("heroes", t.Heroes.Count) is { } heroes) t.Heroes = heroes;
         if (Read<Growth>("growths", t.Growths.Count) is { } growths) t.Growths = growths;
         if (Read<MonsterInfo>("monsters", t.Monsters.Count) is { } monsters) t.Monsters = monsters;
-        if (Read<ItemInfo>("items", t.Items.Count) is { } items) t.Items = items;
+        if (Read<ItemInfo>("items", t.Items.Count) is { } items)
+            // 옛 파일에는 playerSide 가 없다 — EXE 값으로 채우되, 쓰는 편을 고쳐 둔 줄은 그 값을 따른다
+            t.Items = items.Zip(t.Items, (j, e) => j.PlayerSide >= 0 ? j : j with { PlayerSide = j.UseSide == e.UseSide ? e.PlayerSide : j.UseSide }).ToList();
         if (Read<SpellInfo>("spells", t.Spells.Count) is { } spells) t.Spells = spells;
         if (Read<ClassInfo>("classes", t.Classes.Count) is { } classes) t.Classes = classes;
         if (Read<ShopInfo>("shops", t.Shops.Count) is { } shops) t.Shops = shops;

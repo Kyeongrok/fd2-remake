@@ -90,7 +90,7 @@ public static class VersionDetail
         ["Str"] = "역량", ["Def"] = "방어", ["Spd"] = "속도", ["Exp"] = "경험",
         ["Kind"] = "종류", ["Atk"] = "공격", ["Hit"] = "명중", ["Evade"] = "회피", ["Special"] = "특수", ["SpecialValue"] = "특수 값",
         ["RangeMin"] = "사거리 최소", ["RangeMax"] = "사거리 최대", ["Use"] = "쓰임", ["UseValue"] = "쓰임 값", ["UseRange"] = "쓰는 거리",
-        ["UseSide"] = "쓰는 편", ["UseArea"] = "쓰는 범위", ["Price"] = "값",
+        ["UseSide"] = "쓰는 편", ["PlayerSide"] = "쓰는 편(우리가 쓸 때)", ["UseArea"] = "쓰는 범위", ["Price"] = "값",
         ["Power"] = "세기", ["Range"] = "사거리", ["Area"] = "범위", ["Side"] = "대상 편",
         ["EquipKinds"] = "장비 종류", ["Crit"] = "필살 %", ["MagicMul"] = "받는 마법 ×/10", ["Revive"] = "부활값", ["MoveCost"] = "지형 이동비",
         ["Town"] = "마을 그림", ["Weapons"] = "무기점", ["Tools"] = "도구점", ["Secret"] = "비밀상점", ["SecretAt"] = "비밀상점 건물", ["SecretKey"] = "비밀상점 키",

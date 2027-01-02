@@ -151,7 +151,12 @@ internal sealed partial class GameWindow
     private void OpenItemPick(Unit u, ItemMode mode)
     {
         _sharedRows = mode is ItemMode.Use or ItemMode.Equip ? SharedItems(u, mode) : new();
-        if (u.Bag.Count == 0 && _sharedRows.Count == 0) { OpenItemCross(u); return; }
+        if (u.Bag.Count == 0 && _sharedRows.Count == 0)
+        {
+            OpenItemCross(u);
+            Toast(mode == ItemMode.Equip ? "장비할 수 있는 물건이 없습니다" : mode == ItemMode.Use ? "쓸 수 있는 물건이 없습니다" : "가방이 비었습니다");
+            return;
+        }
         PlaySfx(Sound.UiBank, Sound.Menu);
         _itemMode = mode;
         _stage = MenuStage.ItemPick;

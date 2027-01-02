@@ -19,10 +19,11 @@ public sealed record MonsterInfo(int Race, int Class, int Hp, int Mp, int Str, i
 
 /// <summary>
 /// 물건 표(0x602AD, 23바이트) 한 줄. 번호 0~127 은 무기 쪽, 128~ 은 옷 쪽. Special: 0 없음 · 2 독(확률 SpecialValue %) ·
-/// 3 늘 두 번 · 4 필살 + SpecialValue %. Use: 쓰는 효과 번호(0 못 씀), UseRange 16 이상은 직선(거리 − 16), UseSide 1 우리 · 0 적.
+/// 3 늘 두 번 · 4 필살 + SpecialValue %. Use: 쓰는 효과 번호(0 못 씀), UseRange 16 이상은 직선(거리 − 16), UseSide 1 우리 · 0 적(컴퓨터가 쓸 때, +17).
+/// PlayerSide 는 우리 편이 쓸 때의 대상 편(+21, sub_1BBDC) — 모션패치5 물대포는 +17 이 5, +21 이 1 이다. −1 은 모름(옛 tables/items.json).
 /// </summary>
 public sealed record ItemInfo(int Kind, int Atk, int Hit, int Def, int Evade, int Special, int SpecialValue, int RangeMin, int RangeMax,
-                              int Use, int UseValue, int UseRange, int UseSide, int UseArea, int Price)
+                              int Use, int UseValue, int UseRange, int UseSide, int UseArea, int Price, int PlayerSide = -1)
 {
     public bool IsWeapon(int id) => id < 128;
 
@@ -125,7 +126,7 @@ public sealed class GameTables
         {
             int a = 0x602AD + 23 * i;
             return new ItemInfo(U8(a), S16(a + 1), S16(a + 3), S16(a + 5), S16(a + 7), U8(a + 9), U8(a + 10), U8(a + 11), U8(a + 12),
-                                U8(a + 13), U16(a + 14), U8(a + 16), U8(a + 17), U8(a + 18), U16(a + 19));
+                                U8(a + 13), U16(a + 14), U8(a + 16), U8(a + 17), U8(a + 18), U16(a + 19), U8(a + 21));
         }).ToList();
         Spells = Enumerable.Range(0, SpellCount).Select(m =>
         {
@@ -233,6 +234,7 @@ public sealed class GameTables
             W8(a, it.Kind); W16(a + 1, it.Atk); W16(a + 3, it.Hit); W16(a + 5, it.Def); W16(a + 7, it.Evade); W8(a + 9, it.Special); W8(a + 10, it.SpecialValue);
             W8(a + 11, it.RangeMin); W8(a + 12, it.RangeMax); W8(a + 13, it.Use); W16(a + 14, it.UseValue); W8(a + 16, it.UseRange); W8(a + 17, it.UseSide);
             W8(a + 18, it.UseArea); W16(a + 19, it.Price);
+            if (it.PlayerSide >= 0) W8(a + 21, it.PlayerSide);
         }
         for (int m = 0; m < Spells.Count; m++)
         {

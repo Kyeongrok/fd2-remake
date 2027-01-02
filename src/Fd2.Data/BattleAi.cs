@@ -269,7 +269,11 @@ public sealed class BattleAi(Battle battle)
             var line = ItemLine(u, it, c);
             return Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && o.Team == 0 != (u.Team == 0) && !Scene.Guardian(o) && line.Contains((o.X, o.Y))).ToList();
         }
-        return Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && (it.UseSide == 1 ? o.Team == 0 == (u.Team == 0) : o.Team == 0 != (u.Team == 0))
+        // 우리 편이 쓰는 길은 +21(sub_1BBDC), 컴퓨터는 +17 — 물대포(회복)는 +17 이 5 라서 적만 골랐다(버그 리포트 #44).
+        // 공격 마법을 거는 물건(암흑파 = 주술, +21 이 1)은 원작이면 제 편이 맞으므로 상대에게 둔다.
+        bool attack = it.Use is 20 or 21 or 24 && battle.Tables is { } tb && it.UseValue < tb.Spells.Count && tb.Spells[it.UseValue].Side == 0;
+        bool own = (ai || it.PlayerSide < 0 ? it.UseSide : it.PlayerSide) == 1 && (ai || !attack);
+        return Scene.Units.Where(o => o.Hp > 0 && o.MaxHp > 0 && (own ? o.Team == 0 == (u.Team == 0) : o.Team == 0 != (u.Team == 0))
                                       && !Scene.Guardian(o) && Battle.InArea(o.X - c.X, o.Y - c.Y, it.UseArea, 0)).ToList();
     }
 

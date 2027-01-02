@@ -91,7 +91,7 @@ public static class StatTables
             new("종류", a, 1), new("공격", a + 1, 2, true), new("명중", a + 3, 2, true), new("방어", a + 5, 2, true), new("회피", a + 7, 2, true),
             new("특수", a + 9, 1), new("특수 값", a + 10, 1), new("사거리 최소", a + 11, 1), new("사거리 최대", a + 12, 1),
             new("쓰임", a + 13, 1), new("쓰임 값", a + 14, 2), new("쓰는 거리", a + 16, 1), new("쓰는 편", a + 17, 1), new("쓰는 범위", a + 18, 1),
-            new("값", a + 19, 2),
+            new("값", a + 19, 2), new("쓰는 편(우리가 쓸 때)", a + 21, 1),
         ];
     }
 
